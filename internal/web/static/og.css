@@ -34,7 +34,9 @@ main { gap: 28px; padding: 24px 28px; grid-template-columns: min(600px, 100%) mi
 
 /* board: calm slate squares, glowing instrument frame */
 #board { border-radius: 4px; box-shadow: 0 0 0 1px #3fd8e655, 0 0 0 6px #0b141c, 0 0 0 7px #243444, 0 20px 60px #000c; }
-.coord { color: #0b1620cc; font-family: var(--mono); font-size: 12px; font-weight: 700; }
+/* Coordinate labels sit on both square colours: opaque, and dark enough for 4.5:1 on each. */
+.coord { color: #0b1620; font-family: var(--mono); font-size: 12px; font-weight: 700; }
+.sq.d .coord { color: #000; }
 .sq.last::after { background: #3fd8e655; box-shadow: inset 0 0 0 3px #3fd8e6cc; }
 .sq.blunder::after { background: #ff6b3d77; box-shadow: inset 0 0 0 3px #ff6b3d, 0 0 18px #ff6b3d99; }
 .sq.best::before { border: 4px dashed var(--best); border-radius: 6px; inset: 4px; box-shadow: 0 0 14px var(--best), inset 0 0 14px #2fd6a055; }
@@ -137,3 +139,36 @@ kbd { background: #0b121a; border-color: #31465a; font-family: var(--mono); }
 /* long game names must not push the page wider than a phone */
 select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
 html, body { overflow-x: clip; }
+
+
+/* ---- shared by the public pages: skip link, footer, landing cards, login, results ---- */
+.sr-only { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skip { position: absolute; left: 8px; top: -60px; z-index: 50; background: var(--accent); color: var(--accent-ink); padding: 8px 14px; border-radius: 3px; font-weight: 700; text-decoration: none; }
+.skip:focus { top: 8px; }
+footer.site { border-top: 1px solid var(--line); margin-top: 24px; padding: 18px 28px 28px; color: var(--muted); font-size: 14px; }
+footer.site nav { display: flex; gap: 8px 22px; flex-wrap: wrap; margin-bottom: 8px; }
+footer.site a { color: var(--accent); }
+footer.site p { margin: 4px 0; max-width: 80ch; }
+footer.site .privacy { font-size: 13px; }
+.page { max-width: 1040px; margin: 0 auto; padding: 28px; }
+.page h2 { font-size: 24px; margin: 28px 0 8px; }
+.page p, .page li { max-width: 72ch; }
+.lead { font-size: 19px; color: var(--text); max-width: 62ch; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin: 24px 0; padding: 0; list-style: none; }
+.card { display: flex; flex-direction: column; gap: 8px; background: linear-gradient(#0f1822, #0b1119); border: 1px solid var(--line); border-top: 2px solid var(--accent); border-radius: 4px; padding: 18px; }
+.card h3 { margin: 0; font-size: 20px; }
+.card p { margin: 0; color: var(--muted); flex: 1; }
+.card.locked { border-top-color: var(--mistake); }
+.pill { align-self: flex-start; font: 700 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 3px; background: #1c1306; color: var(--mistake); border: 1px solid var(--mistake); }
+a.btn { display: inline-block; align-self: flex-start; text-decoration: none; padding: 8px 14px; border-radius: 3px; border: 1px solid #31465a; background: var(--panel2); color: var(--text); font-weight: 600; }
+a.btn:hover { border-color: var(--accent); }
+.notice { border: 1px solid var(--line); border-left: 4px solid var(--mistake); background: #0a1219; border-radius: 3px; padding: 14px 16px; margin: 18px 0; max-width: 72ch; }
+.notice p { margin: 4px 0; }
+.tablewrap { overflow-x: auto; margin: 12px 0; }
+table.results { border-collapse: collapse; min-width: 100%; font-variant-numeric: tabular-nums; }
+table.results th, table.results td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: right; white-space: nowrap; }
+table.results th:first-child, table.results td:first-child { text-align: left; white-space: normal; }
+table.results thead th { color: var(--muted); font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+table.results caption { text-align: left; color: var(--muted); padding: 6px 0; font-size: 14px; }
+.batch { font: 700 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.page a:not(.btn) { color: var(--accent); }

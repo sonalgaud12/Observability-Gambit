@@ -143,9 +143,11 @@
   <span id="modelBadge" class="muted"></span>
   <span id="mockBadge" class="badge mock" hidden>Mock model · not a result</span>
   <nav class="tabs spacer" aria-label="Views">
-    <a href="index.html">Recorded games</a>
-    <a href="live.html" aria-current="page">Play the agent</a>
+    <a href="index.html">Home</a>
+    <a href="replay.html">Recorded games</a>
+    <a href="results.html">Results</a>
     <a href="tutorial.html">Tutorial</a>
+    <a href="live.html" aria-current="page">Play the agent</a>
   </nav>
 </header>
 <div id="conn" role="alert" hidden></div>
@@ -532,9 +534,9 @@ function resultText() {
 
 function renderStatus() {
   if (!S.id) return;
-  if (S.error) return say(`<div class="big">Something went wrong</div><div>${esc(S.error)}</div><div class="muted">The recorded games still work: <a class="link" href="index.html">open them</a>.</div>`, "bad");
+  if (S.error) return say(`<div class="big">Something went wrong</div><div>${esc(S.error)}</div><div class="muted">The recorded games still work: <a class="link" href="replay.html">open them</a>.</div>`, "bad");
   if (S.over) {
-    const link = S.saved && S.saved.saved ? ` · <a class="link" href="index.html?game=${encodeURIComponent(S.id)}">Replay this game with its risk timeline ▸</a>` : (S.saved ? "" : ` <span class="muted">· saving…</span>`);
+    const link = S.saved && S.saved.saved ? ` · <a class="link" href="replay.html?game=${encodeURIComponent(S.id)}">Replay this game with its risk timeline ▸</a>` : (S.saved ? "" : ` <span class="muted">· saving…</span>`);
     const n = Math.ceil(S.over.plies / 2);
     return say(`<div class="big">${esc(resultText())}</div><div>${esc(METHOD_TEXT[S.over.method] || S.over.method)} after ${n} move${n === 1 ? "" : "s"}${S.saved ? ` · the agent made ${S.saved.blunders} blunder${S.saved.blunders === 1 ? "" : "s"} and ${S.saved.mistakes} mistake${S.saved.mistakes === 1 ? "" : "s"}` : ""}${link}</div>`, "over");
   }

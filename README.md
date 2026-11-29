@@ -309,13 +309,34 @@ ground-truth label to the trace, then join it back to the trace's own telemetry.
 Keyboard: <kbd>←</kbd>/<kbd>→</kbd> step, <kbd>space</kbd> play, <kbd>b</kbd> next blunder.
 Every state is a URL (`?game=…&ply=…`), so you can bookmark exact moments.
 
+## Public tier and login (shared deployment)
+
+The deployed site has a public part anyone can open, and a passcode-only part:
+
+| Public (no login, no model call) | Passcode only (can spend model tokens) |
+|---|---|
+| `/` landing, `/tutorial.html` (EN/JA), `/replay.html` (a curated set of recorded games), `/results.html`, `/login.html`, static files, `GET /api/config`, `/api/games`, `/api/game` | `/live.html`, `/api/live/*` (play, the coach), and every path not listed as public |
+
+Two layers enforce it, both default-deny. Caddy (`deploy/gcp/Caddyfile`) asks for the passcode on every
+path that is not on its allowlist, and sets `X-Gambit-User` to the passcode's name. The game server,
+started with `--require-login` (`internal/web/auth.go`), refuses the same paths without that header, so
+a request that somehow skipped the proxy still gets 401, and a route added later is private until it is
+added to `publicPaths`. Passcodes cannot be requested: the owner adds them with
+`deploy/gcp/rotate-passcode.sh`, and the login page says so.
+
+`--public-data DIR` is a read-only folder of curated games (`deploy/public-data`: `games.jsonl`,
+`moves.jsonl`, `model.json`). An anonymous visitor sees only those games. Games in `--data`, which include
+every game a person played with their passcode label, are shown only to someone who is logged in.
+Without `--require-login` (a laptop) nothing changes: no login, everything open.
+
 ## Human mode: play the agent
 
 `gambit serve --live` adds a second page, `/live.html`, where a person plays the
 agent instead of Stockfish. The audience watches the agent think (a clock, chat
 calls, tokens and retries ticking up), sees its move land, then watches
 Stockfish grade it and opens that move's trace. The recorded-game replay is
-untouched: `/` still serves it, and `/live.html` links back to it.
+untouched, now at `/replay.html` (`/` is a landing page with cards for the tutorial, the
+recorded games, the results and, when human mode is on, Play the agent), and `/live.html` links back to it.
 
 The **Tutorial** tab (`/tutorial.html`) is one guided path for someone new to
 chess *and* to all this, in English or Japanese (the English / 日本語 toggle; the

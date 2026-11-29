@@ -48,7 +48,7 @@
     ui: {
       title: "The Observability Gambit",
       sub: "· tutorial",
-      tabRecorded: "Recorded games", tabLive: "Play the agent", tabTutorial: "Tutorial",
+      tabHome: "Home", tabResults: "Results", tabRecorded: "Recorded games", tabLive: "Play the agent", tabTutorial: "Tutorial",
       badge: "Sample game · not a result",
       badgeTitle: "The board and Stockfish grades are real; the telemetry and risk numbers are invented to show the idea.",
       keyhint: "step",
@@ -345,10 +345,14 @@
         body: (c) => `
       <p>Now try the real thing:</p>
       <div class="ctas">
-        <a class="btn primary" href="index.html">${c.ui.tabRecorded} ▸</a>
-        <a class="btn ${c.live ? "primary" : "off"}" href="live.html" ${c.live ? "" : 'aria-disabled="true" tabindex="-1"'}>${c.ui.tabLive} ▸</a>
+        <a class="btn primary" href="replay.html">${c.ui.tabRecorded} ▸</a>
+        ${c.live ? `<a class="btn primary" href="live.html">${c.ui.tabLive} ▸</a>`
+          : c.locked ? `<a class="btn" href="login.html">${c.ui.tabLive} 🔒 ▸</a>`
+          : `<a class="btn off" href="live.html" aria-disabled="true" tabindex="-1">${c.ui.tabLive} ▸</a>`}
       </div>
-      <p class="muted">${c.live ? "Human mode is on here: you play one side and the agent plays the other." : "Human mode is off on this server. Start it with <code>gambit serve --live</code> to play the agent."}</p>
+      <p class="muted">${c.live ? "Human mode is on here: you play one side and the agent plays the other."
+        : c.locked ? "Playing the agent needs a passcode, and only the owner can give one: it cannot be requested. The recorded games and this tutorial are open to everyone."
+        : "Human mode is off on this server. Start it with <code>gambit serve --live</code> to play the agent."}</p>
       <ul>
         <li>In a replay, press <kbd>b</kbd> to jump to the next blunder, or click a dot on the timeline.</li>
         <li>Step with <kbd>←</kbd> <kbd>→</kbd> and watch the risk bars before each agent move.</li>
@@ -364,7 +368,7 @@
     ui: {
       title: "The Observability Gambit",
       sub: "· チュートリアル",
-      tabRecorded: "記録された対局", tabLive: "エージェントと対戦", tabTutorial: "チュートリアル",
+      tabHome: "ホーム", tabResults: "結果", tabRecorded: "記録された対局", tabLive: "エージェントと対戦", tabTutorial: "チュートリアル",
       badge: "サンプル対局・実際の結果ではありません",
       badgeTitle: "盤面とStockfishの評価は本物です。テレメトリとリスクの数値は、仕組みを示すために作った例です。",
       keyhint: "ステップ",
@@ -661,10 +665,14 @@
         body: (c) => `
       <p>では、本物を試しましょう。</p>
       <div class="ctas">
-        <a class="btn primary" href="index.html">${c.ui.tabRecorded} ▸</a>
-        <a class="btn ${c.live ? "primary" : "off"}" href="live.html" ${c.live ? "" : 'aria-disabled="true" tabindex="-1"'}>${c.ui.tabLive} ▸</a>
+        <a class="btn primary" href="replay.html">${c.ui.tabRecorded} ▸</a>
+        ${c.live ? `<a class="btn primary" href="live.html">${c.ui.tabLive} ▸</a>`
+          : c.locked ? `<a class="btn" href="login.html">${c.ui.tabLive} 🔒 ▸</a>`
+          : `<a class="btn off" href="live.html" aria-disabled="true" tabindex="-1">${c.ui.tabLive} ▸</a>`}
       </div>
-      <p class="muted">${c.live ? "このサーバーではヒューマンモードが有効です。あなたが片方を指し、エージェントがもう片方を指します。" : "このサーバーではヒューマンモードが無効です。エージェントと対戦するには、<code>gambit serve --live</code> で起動してください。"}</p>
+      <p class="muted">${c.live ? "このサーバーではヒューマンモードが有効です。あなたが片方を指し、エージェントがもう片方を指します。"
+        : c.locked ? "エージェントと対戦するにはパスコードが必要です。パスコードを発行できるのはオーナーだけで、申請はできません。記録された対局とこのチュートリアルは、どなたでもご利用いただけます。"
+        : "このサーバーではヒューマンモードが無効です。エージェントと対戦するには、<code>gambit serve --live</code> で起動してください。"}</p>
       <ul>
         <li>リプレイでは、<kbd>b</kbd> キーで次のブランダーへ移れます。タイムラインの点をクリックしても移れます。</li>
         <li><kbd>←</kbd> <kbd>→</kbd> で手を進めながら、エージェントの手の前のリスクバーを見ましょう。</li>
