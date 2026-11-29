@@ -88,9 +88,9 @@ const OG = (() => {
   function chrome() {
     const main = document.querySelector("main");
     if (main && !main.id) main.id = "main";
-    if (main && !document.querySelector(".skip")) {
+    if (main && !document.querySelector(".skip-link")) {
       const a = document.createElement("a");
-      a.className = "skip"; a.href = "#" + main.id; a.textContent = "Skip to content";
+      a.className = "skip-link"; a.href = "#" + main.id; a.textContent = "Skip to content";
       document.body.insertBefore(a, document.body.firstChild);
     }
     if (document.querySelector("footer.site")) return;

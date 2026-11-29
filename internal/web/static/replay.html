@@ -76,6 +76,7 @@
 </style>
 <link rel="stylesheet" href="og.css">
 <script src="og.js"></script>
+<script src="tutorial-text.js"></script>
 <script src="faro.js" defer></script>
 </head>
 <body>
@@ -123,7 +124,7 @@
     <span style="color:var(--risk2)">Blunder risk at the move (this move's trace)</span>
     <span style="color:var(--muted)">Alert threshold</span>
   </div>
-  <p class="muted" id="riskNote" style="margin:8px 2px 0;font-size:13px;max-width:90ch">Blunder risk is the chance that the agent's next move is a blunder, not the chance of losing the game. It can fall late in a game that is already lost, because fewer legal moves and simpler replies leave fewer ways to go wrong.</p>
+  <p class="muted" id="riskNote" style="margin:10px 2px 0;font-size:14px;line-height:1.55;max-width:80ch"></p>
 </section>
 
 <script>
@@ -136,7 +137,17 @@ const DEFAULT_GAME = "opus-g20261124T121455-0038", DEFAULT_PLY = 82;
 
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
+// The note under the chart is in the language the tutorial uses: ?lang=, else the choice saved there, else English.
+function riskNote() {
+  const TX = TutorialText.TEXT;
+  let lang = new URLSearchParams(location.search).get("lang");
+  try { if (!TX[lang]) lang = localStorage.getItem("gambit.tutorial.lang"); } catch (e) { lang = null; }
+  if (!TX[lang]) lang = "en";
+  const n = $("#riskNote"); n.textContent = TX[lang].ui.riskNote; n.lang = lang;
+}
+
 async function init() {
+  riskNote();
   cfg = await (await fetch("api/config")).json();
   if (cfg.mock) $("#mockBadge").hidden = false;
   OG.playTab($("#liveTab"), cfg);
