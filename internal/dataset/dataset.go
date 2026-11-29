@@ -82,6 +82,10 @@ type GameRecord struct {
 	// was picked, and the run it came from. Nothing writes them during play.
 	Note  string `json:"note,omitempty"`
 	Batch string `json:"batch,omitempty"`
+	// Short name for the game picker ("The free queen") and the model label it
+	// is shown with ("Opus 5.5"); the page falls back to Note when unset.
+	Title      string `json:"title,omitempty"`
+	ModelLabel string `json:"model_label,omitempty"`
 }
 
 // Writer appends records to moves.jsonl and games.jsonl in a directory.

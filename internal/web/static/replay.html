@@ -127,7 +127,7 @@
     <span style="color:var(--risk2)">Blunder risk at the move (this move's trace)</span>
     <span style="color:var(--muted)">Alert threshold</span>
   </div>
-  <p class="muted" id="riskNote" style="margin:10px 2px 0;font-size:14px;line-height:1.55;max-width:80ch"></p>
+  <p class="muted" id="riskNote" style="margin:10px 2px 0;font-size:14px;line-height:1.55"></p>
 </section>
 
 <script>
@@ -160,17 +160,21 @@ async function init() {
     const o = document.createElement("option");
     o.value = g.game_id;
     const worst = g.worst_move ? ` · worst: ${g.worst_at}. ${g.worst_move}` : "";
-    o.textContent = `${g.note || g.game_id} · ${g.model} as ${g.agent_color}${g.mode === "human" ? " vs a human" : ""} · ${g.result}${worst}`;
+    const full = `${g.note || g.game_id} · ${g.model} as ${g.agent_color}${g.mode === "human" ? " vs a human" : ""} · ${g.result}${worst}`;
+    // Curated games have a short name; the full description stays as the tooltip.
+    o.textContent = g.title ? `${g.title} (${g.model_label || g.model})` : full;
+    o.title = full;
     pick.appendChild(o);
   }
-  pick.onchange = () => load(pick.value, 0);
+  const tip = () => { const o = pick.selectedOptions[0]; pick.title = o ? o.title : ""; };
+  pick.onchange = () => { tip(); load(pick.value, 0); };
   const q = new URLSearchParams(location.search);
   const asked = q.get("game");
   const hasDefault = games.some(g => g.game_id === DEFAULT_GAME);
   const start = asked || (hasDefault ? DEFAULT_GAME : games[0] && games[0].game_id);
   // With no link to follow, the stage game goes first in the list as well, so the list and the board agree.
   if (!asked && hasDefault) { const o = [...pick.options].find(o => o.value === DEFAULT_GAME); pick.insertBefore(o, pick.firstChild); }
-  if (start) { pick.value = start; await load(start, q.get("ply") != null ? Number(q.get("ply")) : (!asked && start === DEFAULT_GAME ? DEFAULT_PLY : 0)); }
+  if (start) { pick.value = start; tip(); await load(start, q.get("ply") != null ? Number(q.get("ply")) : (!asked && start === DEFAULT_GAME ? DEFAULT_PLY : 0)); }
 }
 
 async function load(id, ply) {
