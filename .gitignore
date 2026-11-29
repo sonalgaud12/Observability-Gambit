@@ -4,3 +4,5 @@
 *.log
 .env.cloud
 .env.prod
+__pycache__/
+*.pyc
