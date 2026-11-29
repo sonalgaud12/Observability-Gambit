@@ -97,7 +97,6 @@ All set in `docker-compose.prod.yaml` from env vars, so a shared link cannot run
 The two game caps survive reboots and redeploys: the startup script rewrites
 `/etc/gambit/gambit.env` each time, and takes them from instance metadata attributes
 `gambit-max-games-per-hour` and `gambit-max-games-per-day` (plain integers, `0` = no cap).
-The pages' browser telemetry (Grafana Faro) is switched on by the metadata attribute `gambit-faro-url`, the app's collector URL from `gcx --context observabilitygambit frontend apps get gambit.gra.fan` (public by design; empty or absent = off).
 An attribute that is not set keeps the default above. Do not edit the env file by hand; set
 the attributes, then re-run the startup script (or reboot):
 
@@ -106,6 +105,8 @@ gcloud compute instances add-metadata <vm> --zone <zone> \
   --metadata=gambit-max-games-per-day=60,gambit-max-games-per-hour=0
 gcloud compute ssh <vm> --zone <zone> -- sudo google_metadata_script_runner startup
 ```
+
+The pages' browser telemetry (Grafana Faro) is switched on by the metadata attribute `gambit-faro-url`, the app's collector URL from `gcx --context observabilitygambit frontend apps get gambit.gra.fan` (public by design; empty or absent = off).
 
 Also set a monthly spend cap on both provider accounts (the plan assumes about $50 a month on
 Anthropic): it is the backstop if everything else is wrong. Games on Haiku 5.5 cost about
