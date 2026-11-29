@@ -7,8 +7,9 @@ for HTTPS and passcodes. The Collector also sends every trace to the shared Graf
 Cloud stack (the same route as `make up-cloud`).
 
 ```
-Internet ─443─▶ Caddy (Let's Encrypt, passcodes)
-                  ├─ gambit.example.org        ─▶ gambit:8080   stage UI + human mode
+Internet ─443─▶ Caddy (Let's Encrypt, passcodes for everything not on its public allowlist)
+                  ├─ gambit.example.org        ─▶ gambit:8080   public pages + recorded games (no login);
+                  │                                             human mode and the coach (passcode)
                   ├─ dash.gambit.example.org   ─▶ grafana:3000  dashboards and the "Open trace" links
                   │                                             (Explore on the Tempo datasource)
                   └─ /healthz on the first host: no passcode (uptime check)
@@ -19,9 +20,29 @@ gambit ─HTTPS─▶ OpenAI (gpt-6-luna) or Anthropic (claude-haiku-5-5), the p
 Everything below uses placeholders: `PROJECT`, `ZONE`, `DOMAIN`. Real values live in
 your shell, Secret Manager and DNS, never in this repository.
 
+## Public and passcode-only
+
+One game server, one copy. What anyone can open without a login: the landing page, the tutorial,
+the recorded games (a curated set, `deploy/public-data`), the results page and the links. What needs a
+passcode: `/live.html`, `/api/live/*` and the coach, and any path nobody has listed. The check is made
+twice, by Caddy (`Caddyfile`: a `@public` and a `@data` allowlist, everything else behind `basic_auth`)
+and by the game server (`--require-login`: `internal/web/auth.go`, the same list, default deny).
+
+* `/login` is behind the passcode; the login page's "Log in" button goes there, the browser asks for the
+  name and passcode, and the server sends the person on. Nothing is stored by the site.
+* An anonymous visitor sees only the games in `deploy/public-data`. The games people played (labelled with
+  the passcode name) are in `./data` and are shown only after login.
+* The spend limits stay as they are: they apply to passcode holders, since nobody else can start a game.
+  The provider spend limit is the backstop.
+* Logs: Docker rotates container logs (10 MB x 3). Caddy logs requests (IP, path, browser) to stdout. No
+  analytics, no cookies; the footer says so.
+* To change the public games, see `deploy/public-data/README.md`. The Anthropic and OpenAI terms on
+  publishing model output should be checked by the owner before the games go live.
+* `e2e.py` checks all of this through Caddy (`E2E_PUBLIC_ONLY=1` runs just the public and locked checks).
+
 ## What players see
 
-* A link (`https://gambit.example.org/live.html`) and a username + passcode prompt.
+* A link (`https://gambit.example.org/`, or `/login.html` to log in), then a username + passcode prompt.
   Several passcodes can exist at once, each with a name (one per person or per
   audience). The name is the username.
 * A start screen with a model picker: **Claude Haiku 5.5** (default) or **GPT-6 Luna**.
@@ -242,7 +263,7 @@ removing the passcodes is enough to close the link without deleting anything.
 | File | What it is |
 |---|---|
 | `docker-compose.prod.yaml` | override: game server, Caddy, ports on 127.0.0.1, Grafana anonymous Viewer, log rotation |
-| `Caddyfile` | HTTPS, passcodes, `X-Gambit-User`, `/healthz`, SSE |
+| `Caddyfile` | HTTPS, the public allowlist, passcodes for the rest, `X-Gambit-User`, `/healthz`, SSE |
 | `gambit.service` | systemd unit: fetch secrets, start the stack at every boot |
 | `fetch-secrets.sh`, `render-auth.sh` | Secret Manager to `/run` (tmpfs); passcodes to Caddy's bcrypt file |
 | `rotate-passcode.sh` | add, rotate, remove, list named passcodes |

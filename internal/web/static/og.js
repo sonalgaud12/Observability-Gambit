@@ -28,5 +28,42 @@ const OG = (() => {
   }
   // Text tags on squares: words, not only colour.
   const tag = (word, pos) => `<span class="tag ${pos}">${word}</span>`;
-  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, tag };
+  // The "Play the agent" tab. Playing the agent calls an AI model, so it is behind a login.
+  // cfg is /api/config: live (logged in and human mode on here), live_locked (human mode is
+  // here but this visitor has no passcode). A server with no human mode shows no tab.
+  function playTab(el, cfg) {
+    if (!el) return;
+    if (cfg && cfg.live) { el.hidden = false; el.href = "live.html"; return; }
+    if (cfg && cfg.live_locked) {
+      el.hidden = false; el.href = "login.html";
+      el.textContent = el.textContent.replace(/\s*\u{1F512}$/u, "") + " \u{1F512}";
+      return;
+    }
+    el.hidden = true;
+  }
+  // The fixed-address links and the privacy note, the same on every public page.
+  const LINKS = [
+    ["The talk", "https://events.linuxfoundation.org/open-source-summit-japan/"],
+    ["Code on GitHub", "https://github.com/sonalgaud12/Observability-Gambit"],
+    ["Live status page", "https://gra.fan/ogpage"],
+  ];
+  function chrome() {
+    const main = document.querySelector("main");
+    if (main && !main.id) main.id = "main";
+    if (main && !document.querySelector(".skip")) {
+      const a = document.createElement("a");
+      a.className = "skip"; a.href = "#" + main.id; a.textContent = "Skip to content";
+      document.body.insertBefore(a, document.body.firstChild);
+    }
+    if (document.querySelector("footer.site")) return;
+    const f = document.createElement("footer");
+    f.className = "site";
+    f.innerHTML = `<nav aria-label="Links">${LINKS.map(([t, u]) => `<a href="${u}" rel="noopener">${t}</a>`).join("")}</nav>
+      <p>Observability Gambit · Open Source Summit Japan, 7 Dec 2026. Playing the AI needs a passcode from the owner; watching the recorded games and the tutorial do not.</p>
+      <p class="privacy">Privacy: no cookies, no analytics. The web server keeps a short request log (IP address, page, browser), rotated automatically, to run and protect the site.</p>`;
+    document.body.appendChild(f);
+  }
+  if (typeof document === "undefined") { /* loaded by a test, not a page */ }
+  else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", chrome); else chrome();
+  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, tag, playTab, LINKS };
 })();

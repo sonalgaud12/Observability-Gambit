@@ -144,8 +144,10 @@
 <header>
   <h1><span class="h1t" id="h1t"></span> <span id="h1s"></span></h1>
   <nav class="tabs" aria-label="Views" id="tabs">
-    <a href="index.html" id="tabRec"></a>
-    <a href="live.html" id="liveTab" hidden></a>
+    <a href="index.html" id="tabHome">Home</a>
+    <a href="replay.html" id="tabRec"></a>
+    <a href="results.html" id="tabRes">Results</a>
+    <a href="login.html" id="liveTab" hidden></a>
     <a href="tutorial.html" aria-current="page" id="tabTut"></a>
   </nav>
   <span class="badge mock" id="badge"></span>
@@ -469,7 +471,9 @@ const CLASS_COLOR = { best: "var(--best)", good: "var(--good)", inaccuracy: "var
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmt = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => (k in v ? v[k] : "{" + k + "}"));
-let live = null; // /api/config's live block, when a server with human mode is behind this page
+let live = null; // /api/config's live block, when a server with human mode is behind this page and this visitor may use it
+let locked = false; // human mode is here, but this visitor has no passcode
+let siteCfg = {};
 
 // The tutorial in two parts. Part 1 steps show a lesson position (LESSONS) the learner can click;
 // Part 2 steps show the sample game at some ply. Their words live in tutorial-text.js, by id.
@@ -646,7 +650,7 @@ function render() {
   if (!L) L = newLesson(0);
   renderBoard();
   $("#boardNote").textContent = L.msg || txt.note || "";
-  const ctx = { ui: u, p: (ch) => pieceLabel(route.lang, ch), chips, timeline, fmtCP, live, a3: agentMove(3), a8: agentMove(8) };
+  const ctx = { ui: u, p: (ch) => pieceLabel(route.lang, ch), chips, timeline, fmtCP, live, locked, a3: agentMove(3), a8: agentMove(8) };
   const dots = PARTS[route.part].map((st, i) => `<button type="button" data-i="${i + 1}" aria-label="${esc(fmt(u.stepLabel, { i: i + 1, title: T().steps[st.id].title }))}" ${i + 1 === route.step ? 'aria-current="step"' : ""}></button>`).join("");
   const tabs = [1, 2].map(p => `<button type="button" data-goto="part${p}" ${p === route.part ? 'aria-current="true"' : ""}>${esc(u["part" + p])}</button>`).join("");
   const skip = route.part === 2 ? `<p class="muted" style="margin:10px 0 0"><button type="button" class="linkbtn" data-goto="part1">${u.backToPart1}</button></p>` : "";
@@ -670,8 +674,9 @@ function chrome() {
   document.documentElement.lang = route.lang;
   document.title = "Observability Gambit · " + (route.lang === "ja" ? "チュートリアル" : "tutorial");
   $("#h1t").textContent = u.title; $("#h1s").textContent = u.sub;
-  $("#tabRec").textContent = u.tabRecorded; $("#liveTab").textContent = u.tabLive; $("#tabTut").textContent = u.tabTutorial;
-  $("#liveTab").hidden = !live;
+  $("#tabHome").textContent = u.tabHome; $("#tabRes").textContent = u.tabResults; $("#tabRec").textContent = u.tabRecorded; $("#liveTab").textContent = u.tabLive; $("#tabTut").textContent = u.tabTutorial;
+  OG.playTab($("#liveTab"), siteCfg);
+  if (!$("#liveTab").hidden && !live) $("#liveTab").textContent = u.tabLive + " 🔒";
   const b = $("#badge"); b.textContent = u.badge; b.title = u.badgeTitle; b.hidden = route.part !== 2;
   $("#keyhint").textContent = u.keyhint;
   $("#langs").setAttribute("aria-label", u.language);
@@ -758,8 +763,10 @@ async function init() {
   // Only the "Play the agent" tab and a link in Part 2 depend on a server; the rest is static.
   try {
     const cfg = await (await fetch("api/config")).json();
+    siteCfg = cfg;
     live = cfg.live || null;
-  } catch (e) { live = null; }
+    locked = !!cfg.live_locked;
+  } catch (e) { live = null; locked = false; siteCfg = {}; }
   render();
 }
 init();

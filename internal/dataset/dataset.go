@@ -78,6 +78,10 @@ type GameRecord struct {
 	Mistakes    int    `json:"mistakes"`
 	Mode        string `json:"mode,omitempty"`   // "" (engine opponent) or ModeHuman
 	Player      string `json:"player,omitempty"` // human games behind a proxy: the passcode label
+	// Set only in the curated public folder (deploy/public-data): why this game
+	// was picked, and the run it came from. Nothing writes them during play.
+	Note  string `json:"note,omitempty"`
+	Batch string `json:"batch,omitempty"`
 }
 
 // Writer appends records to moves.jsonl and games.jsonl in a directory.

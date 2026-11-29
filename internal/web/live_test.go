@@ -41,6 +41,11 @@ func newLiveServer(t *testing.T) *liveServer { return newLiveServerWith(t, nil) 
 
 // newLiveServerWith lets a test turn on the shared-deployment limits and the model choice.
 func newLiveServerWith(t *testing.T, mutate func(*game.LiveConfig)) *liveServer {
+	return newLiveServerOpts(t, mutate, nil)
+}
+
+// newLiveServerOpts also lets a test change the web options (the login gate, the public folder).
+func newLiveServerOpts(t *testing.T, mutate func(*game.LiveConfig), mutateOpts func(*Options)) *liveServer {
 	t.Helper()
 	t.Setenv("GAMBIT_MOCK_LATENCY_SCALE", "0.001")
 	dir := t.TempDir()
@@ -71,7 +76,11 @@ func newLiveServerWith(t *testing.T, mutate func(*game.LiveConfig)) *liveServer 
 		t.Fatal(err)
 	}
 	t.Cleanup(live.Close)
-	_, h, err := newServer(Options{Addr: "x", DataDir: dir, TraceURL: ExploreTraceURL("http://grafana"), Live: live, TraceDelay: 20 * time.Second})
+	opts := Options{Addr: "x", DataDir: dir, TraceURL: ExploreTraceURL("http://grafana"), Live: live, TraceDelay: 20 * time.Second}
+	if mutateOpts != nil {
+		mutateOpts(&opts)
+	}
+	_, h, err := newServer(opts)
 	if err != nil {
 		t.Fatal(err)
 	}

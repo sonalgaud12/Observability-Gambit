@@ -7,6 +7,10 @@
 #
 # (`make up-prod` does the same from .env.prod; systemd does it on the VM.)
 #
+# The site has a public part (landing, tutorial, recorded games, results) and a
+# passcode-only part (human mode, the coach: everything that calls a model). Caddy
+# and the game server both enforce it; see deploy/gcp/Caddyfile and internal/web/auth.go.
+#
 # What it changes: adds the game server and Caddy; binds every OSS service port
 # to 127.0.0.1 so only Caddy (80/443) is reachable; turns Grafana's anonymous
 # role from Admin to Viewer; rotates container logs; restarts on reboot.
@@ -73,6 +77,9 @@ services:
         exec gambit serve --live --addr 0.0.0.0:8080 --data /app/data
         --models ${GAMBIT_MODELS:-haiku-5.5,luna-6}
         --default-model ${GAMBIT_DEFAULT_MODEL:-haiku-5.5}
+        --require-login
+        --public-data /app/public-data
+        --model /app/public-data/model.json
         --exclusive
         --max-games-per-hour ${GAMBIT_MAX_GAMES_PER_HOUR:-12}
         --max-games-per-day ${GAMBIT_MAX_GAMES_PER_DAY:-150}
@@ -95,6 +102,8 @@ services:
       GAMBIT_EXTRA_ARGS: ${GAMBIT_EXTRA_ARGS:-}
     volumes:
       - ./data:/app/data
+      # The recorded games anyone may watch: curated, read-only, no human games (deploy/public-data/README.md).
+      - ./deploy/public-data:/app/public-data:ro
     ports:
       - "127.0.0.1:8080:8080" # for ssh port-forward debugging; not public
     depends_on: [otel-collector]

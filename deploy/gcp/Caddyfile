@@ -1,4 +1,7 @@
-# Caddy for the cloud play deployment. One passcode per person or campaign:
+# Caddy for the cloud play deployment. Anyone may open the public pages (landing,
+# tutorial, recorded games, results); everything that can call an AI model needs a
+# passcode, and a path nobody has listed below needs one too (default deny).
+# One passcode per person or campaign:
 # deploy/gcp/rotate-passcode.sh adds, rotates and removes them, and
 # fetch-secrets.sh renders them into /etc/caddy/auth/users.caddy as
 #
@@ -22,15 +25,59 @@
 	}
 }
 
-# The game: stage UI, human mode, the SSE stream.
+# The game server. The public part is an allowlist; every other path is passcode-only,
+# so a route added to the server later is locked until it is listed here and in
+# internal/web/auth.go (publicPaths), which checks the same thing a second time.
 {$GAMBIT_DOMAIN} {
 	import log_requests
+	encode zstd gzip
 
 	# Uptime check: no passcode, answered by the game server itself.
 	handle /healthz {
 		reverse_proxy gambit:8080
 	}
 
+	# 1. Public pages and files: no passcode, read-only. The game never sees a login name here:
+	#    a client must not be able to claim one.
+	@public {
+		method GET HEAD
+		path / /index.html /replay.html /tutorial.html /tutorial /results.html /login.html
+		path /og.css /og.js /tutorial-core.js /tutorial-text.js /favicon.ico /pieces/*
+	}
+	handle @public {
+		header Cache-Control "public, max-age=300"
+		reverse_proxy gambit:8080 {
+			header_up -X-Gambit-User
+			header_up -Authorization
+		}
+	}
+
+	# 2. The read-only game data. Public, but a request that carries a passcode (the browser sends
+	#    it once the person has logged in) is checked and labelled, and then sees the full game
+	#    list. A request without one is anonymous: the game shows it the curated games only.
+	@data {
+		method GET HEAD
+		path /api/config /api/games /api/game
+	}
+	handle @data {
+		@has_passcode header Authorization *
+		handle @has_passcode {
+			import /etc/caddy/auth/users.caddy
+			reverse_proxy gambit:8080 {
+				header_up X-Gambit-User {http.auth.user.id}
+				header_up -Authorization
+			}
+		}
+		handle {
+			reverse_proxy gambit:8080 {
+				header_up -X-Gambit-User
+				header_up -Authorization
+			}
+		}
+	}
+
+	# 3. Everything else: human mode (/live.html, /api/live/*, the coach), /login and any path
+	#    not listed above. The passcode is checked here, before the game server sees the request.
 	handle {
 		import /etc/caddy/auth/users.caddy
 		reverse_proxy gambit:8080 {

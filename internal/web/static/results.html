@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Results · Observability Gambit</title>
+<style>
+  :root { --bg: #0e1116; --panel: #161b22; --line: #262d36; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; }
+  h1 span { color: var(--muted); font-weight: 400; }
+  nav.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  nav.tabs a { color: var(--muted); text-decoration: none; font-weight: 600; padding: 5px 12px; border-radius: 6px; border: 1px solid transparent; }
+  nav.tabs a:hover { color: var(--text); border-color: var(--line); }
+  nav.tabs a[aria-current="page"] { color: var(--text); background: var(--panel); border-color: var(--line); }
+  .muted { color: var(--muted); }
+</style>
+<link rel="stylesheet" href="og.css">
+<script src="og.js"></script>
+</head>
+<body>
+<header>
+  <h1>The Observability Gambit <span>· results</span></h1>
+  <nav class="tabs" aria-label="Views">
+    <a href="index.html">Home</a>
+    <a href="replay.html">Recorded games</a>
+    <a href="results.html" aria-current="page">Results</a>
+    <a href="tutorial.html">Tutorial</a>
+    <a href="login.html" id="liveTab" hidden>Play the agent</a>
+  </nav>
+</header>
+
+<main class="page">
+  <h2 style="margin-top:0">How the models did against Stockfish</h2>
+  <p class="lead">Each model played full games as one side against Stockfish at Elo 1400. Stockfish (depth 14) graded every move the model made. A <b>blunder</b> is a move that gives away a large part of the winning chance.</p>
+
+  <div class="notice">
+    <p><b>Read each table as its own batch.</b> The batches used different settings (the first had the models' reasoning off, the later ones had it on), so a number from one batch is not comparable with the same model in another. Haiku 5.5 is 11.1% in the first batch and 13.4% in the second; both are right for their batch.</p>
+    <p><b>Contested</b> means the position was still close: the engine's evaluation was within 4 pawns either way before the move. Blunder rates are the share of contested moves that were blunders, with a 95% confidence interval.</p>
+  </div>
+
+  <h2>Batch real-3 and real-2: reasoning on, 23 to 24 November 2026</h2>
+  <div class="tablewrap">
+  <table class="results">
+    <caption>Real-3 runs, plus Haiku 5.5 medium from real-2 for reference. Wins, losses and draws are from the model's side. "Draws" includes games stopped at the 300,000-token limit.</caption>
+    <thead><tr><th scope="col">Model and effort</th><th scope="col">Batch</th><th scope="col">Games</th><th scope="col">Won / lost / draw</th><th scope="col">Contested blunder rate</th><th scope="col">Seconds per move, mean / p95</th><th scope="col">Cost of the batch</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Claude Opus 5.5, medium</th><td>real-3</td><td>100</td><td>55 / 29 / 16</td><td>8.2% (7.1 to 9.3)</td><td>10.2 / 22.0</td><td>$105.61</td></tr>
+      <tr><th scope="row">Claude Sonnet 5.5, medium</th><td>real-3</td><td>100</td><td>18 / 72 / 10</td><td>10.3% (9.0 to 11.7)</td><td>6.3 / 13.3</td><td>$43.75</td></tr>
+      <tr><th scope="row">Claude Haiku 5.5, high</th><td>real-3</td><td>200</td><td>31 / 83 / 86</td><td>11.2% (10.1 to 12.3)</td><td>19.3 / 39.9</td><td>$14.09</td></tr>
+      <tr><th scope="row">Claude Haiku 5.5, medium</th><td>real-2</td><td>200</td><td>20 / 149 / 31</td><td>13.4% (12.2 to 14.6)</td><td>11.9 / 21.7</td><td>$9.81</td></tr>
+      <tr><th scope="row">Claude Haiku 5.5, low</th><td>real-3</td><td>100</td><td>8 / 85 / 7</td><td>13.9% (12.1 to 15.6)</td><td>9.8 / 17.8</td><td>$3.68</td></tr>
+      <tr><th scope="row">GPT-6 Luna, high</th><td>real-3</td><td>100</td><td>1 / 86 / 13</td><td>15.3% (13.3 to 17.4)</td><td>28.2 / 72.6</td><td>$5.38</td></tr>
+      <tr><th scope="row">GPT-6 Luna, medium</th><td>real-3</td><td>100</td><td>3 / 97 / 0</td><td>16.3% (14.0 to 18.5)</td><td>16.5 / 35.7</td><td>$2.41</td></tr>
+      <tr><th scope="row">GPT-6 Luna, low</th><td>real-3</td><td>100</td><td>1 / 96 / 3</td><td>19.4% (16.9 to 21.8)</td><td>6.5 / 11.6</td><td>$1.19</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>Opus 5.5 is the strongest player by a wide margin: 55 wins in 100 games and the lowest blunder rate, at about $1.06 a game.</li>
+    <li>More thinking lowers the blunder rate a little (Haiku 5.5: 13.9%, 13.4%, 11.2% for low, medium, high; Luna: 19.4%, 16.3%, 15.3%), and costs time: Luna high takes about 28 seconds a move.</li>
+    <li>Haiku 5.5 high stopped 85 of its 200 games at the 300,000-token limit, so many of its draws are unfinished games, not played-out draws.</li>
+    <li>Within one model, a move that took unusually long was somewhat more likely to be a blunder (AUC 0.60 to 0.69 for the Claude models, comparing moves at the same stage of the game). It is a weak signal: most slow moves are not blunders.</li>
+  </ul>
+
+  <h2>Batch real-1: reasoning off, 11 to 12 November 2026</h2>
+  <div class="tablewrap">
+  <table class="results">
+    <caption>Real-1: 200 games per model, no reasoning captured.</caption>
+    <thead><tr><th scope="col">Model</th><th scope="col">Batch</th><th scope="col">Games</th><th scope="col">Won / lost / draw or unfinished</th><th scope="col">Contested blunder rate</th><th scope="col">Seconds per move, mean / p95</th><th scope="col">Cost of the batch</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Claude Sonnet 5.5</th><td>real-1</td><td>200</td><td>41 / 137 / 22</td><td>7.7% (7.0 to 8.5)</td><td>10.9 / 25.7</td><td>$160.53</td></tr>
+      <tr><th scope="row">Claude Haiku 5.5</th><td>real-1</td><td>200</td><td>3 / 185 / 12</td><td>11.1% (10.2 to 11.9)</td><td>10.6 / 21.6</td><td>$8.34</td></tr>
+      <tr><th scope="row">Claude Haiku 4.5</th><td>real-1</td><td>200</td><td>0 / 200 / 0</td><td>20.3% (19.0 to 21.4)</td><td>4.0 / 5.5</td><td>$16.36</td></tr>
+      <tr><th scope="row">OpenAI gpt-5.4-mini</th><td>real-1</td><td>200</td><td>0 / 199 / 1</td><td>20.6% (19.3 to 21.9)</td><td>2.3 / 3.1</td><td>$5.27</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>About these numbers</h2>
+  <ul>
+    <li>Costs are list prices computed from the token counts the program recorded, not invoices.</li>
+    <li>The games on the <a href="replay.html">Recorded games</a> page are a hand-picked set of 18 from the real-3 batch (a model's cleanest win, its worst loss, famous blunders, close finishes). They are chosen to be interesting, not typical; each says why it was picked.</li>
+    <li>Only the moves and the model's visible answer text are published. The prompts and the full traces are not.</li>
+  </ul>
+</main>
+
+<script>
+(async () => {
+  try { OG.playTab(document.querySelector("#liveTab"), await (await fetch("api/config")).json()); } catch (e) {}
+})();
+</script>
+</body>
+</html>

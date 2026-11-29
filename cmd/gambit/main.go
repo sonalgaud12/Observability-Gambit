@@ -396,6 +396,8 @@ func serve(args []string) error {
 	model := fs.String("model", "out/model.json", "model bundle from `gambit analyze`")
 	traceURL := fs.String("trace-url", envOr("GAMBIT_TRACE_URL", web.ExploreTraceURL("http://localhost:3000")),
 		"trace deep link; {trace_id} is replaced. Default: the trace in Grafana Explore on the Tempo datasource")
+	publicData := fs.String("public-data", "", "a read-only folder of curated recorded games (games.jsonl, moves.jsonl) that anyone may watch; with --require-login, games in --data are shown only to people who are logged in")
+	requireLogin := fs.Bool("require-login", false, "only the public pages and --public-data games are reachable without X-Gambit-User, the header a proxy (Caddy) sets after it checks a passcode; every other path, including all of human mode and the coach, answers 401. Use only behind such a proxy")
 	live := fs.Bool("live", false, "human mode: play the agent from the stage UI (needs Stockfish and a model; see the model flags)")
 	moveTimeoutFlag := fs.String("move-timeout", envOr("GAMBIT_MOVE_TIMEOUT", "auto"), "live: hard cap on one agent move; on timeout a random legal move is played and flagged. A duration (20s), 0 for no cap, or auto: 15s, or longer when Claude thinks (by --effort; see README)")
 	script := fs.String("script", "", "live: scripted opening, the human's moves separated by spaces or commas, e.g. \"e4 Nf3 Bc4\"")
@@ -416,7 +418,7 @@ func serve(args []string) error {
 	fs.Parse(args)
 	m.finish(fs)
 
-	opts := web.Options{Addr: *addr, DataDir: *data, ModelPath: *model, TraceURL: *traceURL}
+	opts := web.Options{Addr: *addr, DataDir: *data, ModelPath: *model, TraceURL: *traceURL, PublicDataDir: *publicData, RequireLogin: *requireLogin}
 	if !*live {
 		return web.Serve(opts)
 	}
@@ -466,7 +468,9 @@ func serve(args []string) error {
 	}
 	defer lv.Close()
 
-	warnIfExposed(*addr)
+	if !*requireLogin {
+		warnIfExposed(*addr)
+	}
 	opts.Live, opts.TraceDelay, opts.Ctx = lv, *traceDelay, ctx
 	info := lv.Info()
 	log.Printf("human mode: %s/%s, move timeout %s, grader depth %d, recording to %s/",

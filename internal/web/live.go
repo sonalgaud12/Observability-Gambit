@@ -23,12 +23,12 @@ import (
 //	GET  /api/live/events   ?id=                     server-sent events; resumes from Last-Event-ID
 //	GET  /api/live/state    ?id=                     the whole event log as JSON
 func (s *server) liveRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/live/new", s.post(s.liveNew))
-	mux.HandleFunc("/api/live/move", s.post(s.liveMove))
-	mux.HandleFunc("/api/live/resign", s.post(s.liveResign))
-	mux.HandleFunc("/api/live/coach", s.post(s.liveCoach))
-	mux.HandleFunc("/api/live/events", s.liveEvents)
-	mux.HandleFunc("/api/live/state", s.liveState)
+	mux.HandleFunc("/api/live/new", s.private(s.post(s.liveNew)))
+	mux.HandleFunc("/api/live/move", s.private(s.post(s.liveMove)))
+	mux.HandleFunc("/api/live/resign", s.private(s.post(s.liveResign)))
+	mux.HandleFunc("/api/live/coach", s.private(s.post(s.liveCoach)))
+	mux.HandleFunc("/api/live/events", s.private(s.liveEvents))
+	mux.HandleFunc("/api/live/state", s.private(s.liveState))
 	mux.HandleFunc("/live", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "live.html", http.StatusFound)
 	})

@@ -295,7 +295,7 @@ ground-truth label to the trace, then join it back to the trace's own telemetry.
 4. Record a screen capture of the whole flow as a fallback.
 
 **On stage** (no live LLM calls, no Wi-Fi dependency)
-1. `make serve`, open `http://localhost:8080/?game=<id>`, press <kbd>space</kbd>.
+1. `make serve`, open `http://localhost:8080/replay.html?game=<id>`, press <kbd>space</kbd>.
    Playback pauses automatically on the blunder.
 2. The moves before it: the **Incoming** panel shows the forecast risk for the
    agent's next move, computed from previous traces only.
@@ -309,13 +309,34 @@ ground-truth label to the trace, then join it back to the trace's own telemetry.
 Keyboard: <kbd>←</kbd>/<kbd>→</kbd> step, <kbd>space</kbd> play, <kbd>b</kbd> next blunder.
 Every state is a URL (`?game=…&ply=…`), so you can bookmark exact moments.
 
+## Public tier and login (shared deployment)
+
+The deployed site has a public part anyone can open, and a passcode-only part:
+
+| Public (no login, no model call) | Passcode only (can spend model tokens) |
+|---|---|
+| `/` landing, `/tutorial.html` (EN/JA), `/replay.html` (a curated set of recorded games), `/results.html`, `/login.html`, static files, `GET /api/config`, `/api/games`, `/api/game` | `/live.html`, `/api/live/*` (play, the coach), and every path not listed as public |
+
+Two layers enforce it, both default-deny. Caddy (`deploy/gcp/Caddyfile`) asks for the passcode on every
+path that is not on its allowlist, and sets `X-Gambit-User` to the passcode's name. The game server,
+started with `--require-login` (`internal/web/auth.go`), refuses the same paths without that header, so
+a request that somehow skipped the proxy still gets 401, and a route added later is private until it is
+added to `publicPaths`. Passcodes cannot be requested: the owner adds them with
+`deploy/gcp/rotate-passcode.sh`, and the login page says so.
+
+`--public-data DIR` is a read-only folder of curated games (`deploy/public-data`: `games.jsonl`,
+`moves.jsonl`, `model.json`). An anonymous visitor sees only those games. Games in `--data`, which include
+every game a person played with their passcode label, are shown only to someone who is logged in.
+Without `--require-login` (a laptop) nothing changes: no login, everything open.
+
 ## Human mode: play the agent
 
 `gambit serve --live` adds a second page, `/live.html`, where a person plays the
 agent instead of Stockfish. The audience watches the agent think (a clock, chat
 calls, tokens and retries ticking up), sees its move land, then watches
 Stockfish grade it and opens that move's trace. The recorded-game replay is
-untouched: `/` still serves it, and `/live.html` links back to it.
+untouched, now at `/replay.html` (`/` is a landing page with cards for the tutorial, the
+recorded games, the results and, when human mode is on, Play the agent), and `/live.html` links back to it.
 
 The **Tutorial** tab (`/tutorial.html`) is one guided path for someone new to
 chess *and* to all this, in English or Japanese (the English / 日本語 toggle; the
@@ -404,7 +425,7 @@ keep the replay ready. The week before, play a rehearsal through `make live-mock
 or `make live` and pick the game you like: every finished game is written to
 `data/` like any other, so `make serve` replays it with the risk timeline, and
 `make replay GAME=<id>` puts its traces back into the stack. On stage, if the live
-game misbehaves, press **Recorded games ▸** (or open `/?game=<id>` directly): it
+game misbehaves, press **Recorded games ▸** (or open `/replay.html?game=<id>` directly): it
 is the same board and panels, driven by the recording instead of the model. Also
 keep a screen capture.
 

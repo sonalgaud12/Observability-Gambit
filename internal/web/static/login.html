@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in · Observability Gambit</title>
+<style>
+  :root { --bg: #0e1116; --panel: #161b22; --line: #262d36; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; }
+  h1 span { color: var(--muted); font-weight: 400; }
+  nav.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  nav.tabs a { color: var(--muted); text-decoration: none; font-weight: 600; padding: 5px 12px; border-radius: 6px; border: 1px solid transparent; }
+  nav.tabs a:hover { color: var(--text); border-color: var(--line); }
+  nav.tabs a[aria-current="page"] { color: var(--text); background: var(--panel); border-color: var(--line); }
+  .muted { color: var(--muted); }
+</style>
+<link rel="stylesheet" href="og.css">
+<script src="og.js"></script>
+</head>
+<body>
+<header>
+  <h1>The Observability Gambit <span>· play the agent</span></h1>
+  <nav class="tabs" aria-label="Views">
+    <a href="index.html">Home</a>
+    <a href="replay.html">Recorded games</a>
+    <a href="results.html">Results</a>
+    <a href="tutorial.html">Tutorial</a>
+    <a href="login.html" id="liveTab" aria-current="page">Play the agent</a>
+  </nav>
+</header>
+
+<main class="page">
+  <h2 style="margin-top:0">Playing the AI needs a passcode</h2>
+
+  <div class="notice" id="notice">
+    <p><b>Playing the AI is limited to people the owner has given a passcode.</b> Every move it plays, and every comment from the coach, costs real money.</p>
+    <p><b>Passcodes cannot be requested.</b> There is no sign-up and no form: only the owner adds a person.</p>
+    <p><b>Everyone can watch the recorded games and do the tutorial.</b> No login, nothing to pay.</p>
+  </div>
+
+  <p id="who" hidden></p>
+  <p>
+    <a class="btn primary" id="loginBtn" href="login?next=/live.html">Log in</a>
+  </p>
+  <p class="muted" id="howto">The button asks your browser for your login name and your passcode, the two the owner gave you. Nothing is stored on this site: your browser remembers them until you close it.</p>
+
+  <h2>Without a passcode</h2>
+  <ul class="cards">
+    <li class="card"><h3>Tutorial</h3><p>Learn the pieces, then read a game as a trace. English and 日本語.</p><a class="btn primary" href="tutorial.html">Start the tutorial</a></li>
+    <li class="card"><h3>Recorded games</h3><p>Replay games that AI models really played, with their own words and the risk forecast.</p><a class="btn primary" href="replay.html">Watch a game</a></li>
+    <li class="card"><h3>Results</h3><p>Blunder rates, wins and cost for each model, by batch.</p><a class="btn primary" href="results.html">See the numbers</a></li>
+  </ul>
+
+  <h2 lang="ja">日本語</h2>
+  <div class="notice" lang="ja">
+    <p>AIと対戦できるのは、オーナーからパスコードを受け取った人だけです。AIの1手ごとに実際の費用がかかるためです。</p>
+    <p>パスコードの申請や取得はできません。オーナーだけが追加できます。</p>
+    <p>録画された対局の観戦とチュートリアルは、どなたでもご利用いただけます。</p>
+  </div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+(async () => {
+  let cfg = {};
+  try { cfg = await (await fetch("api/config")).json(); } catch (e) { return; }
+  OG.playTab($("#liveTab"), cfg);
+  $("#liveTab").setAttribute("aria-current", "page");
+  if (cfg.auth && cfg.auth.user) {
+    $("#who").hidden = false;
+    $("#who").textContent = `You are logged in as ${cfg.auth.user}.`;
+    $("#loginBtn").textContent = "Play the agent";
+    $("#loginBtn").href = "live.html";
+    $("#howto").hidden = true;
+  } else if (!cfg.auth || !cfg.auth.required) { // a laptop: there is no login here
+    $("#loginBtn").textContent = "Play the agent";
+    $("#loginBtn").href = "live.html";
+    $("#howto").hidden = true;
+  }
+})();
+</script>
+</body>
+</html>
