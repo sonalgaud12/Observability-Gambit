@@ -6,7 +6,7 @@ else. They are mounted read-only into the game container (`deploy/gcp/docker-com
 
 | File | What it is |
 |---|---|
-| `games.jsonl` | 18 games: the fields `gambit` itself defines, plus `note` (why the game was picked) and `batch` (the release it came from) |
+| `games.jsonl` | 18 games: the fields `gambit` itself defines, plus `note` (why the game was picked), `title` and `model_label` (the short name and model shown in the game picker) and `batch` (the release it came from) |
 | `moves.jsonl` | the agent's 775 moves in those games: grade, latency, tokens, retries and the model's visible answer text |
 | `model.json` | the risk model for the timeline: weights only, trained on all 800 games of the seven real-3 runs |
 
