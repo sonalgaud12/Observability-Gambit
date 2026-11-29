@@ -17,6 +17,7 @@
   header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   h1 { font-size: 18px; margin: 0; letter-spacing: .2px; }
   h1 span { color: var(--muted); font-weight: 400; }
+  .hrow { flex: 1 1 100%; display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; }
   nav.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
   nav.tabs a { color: var(--muted); text-decoration: none; font-weight: 600; padding: 5px 12px; border-radius: 6px; border: 1px solid transparent; }
   nav.tabs a:hover { color: var(--text); border-color: var(--line); }
@@ -82,8 +83,6 @@
 <body>
 <header>
   <h1>The Observability Gambit <span>· can traces see the blunder coming?</span></h1>
-  <select id="gamePick" aria-label="Game"></select>
-  <span id="mockBadge" class="badge mock" hidden>Mock data · not a result</span>
   <nav class="tabs" aria-label="Views">
     <a href="index.html">Home</a>
     <a href="replay.html" aria-current="page">Recorded games</a>
@@ -91,7 +90,11 @@
     <a href="tutorial.html">Tutorial</a>
     <a href="live.html" id="liveTab" hidden>Play the agent</a>
   </nav>
-  <span class="muted" style="margin-left:auto;font-size:13px"><kbd>←</kbd><kbd>→</kbd> step · <kbd>space</kbd> play · <kbd>b</kbd> next blunder</span>
+  <div class="hrow">
+    <select id="gamePick" aria-label="Game"></select>
+    <span id="mockBadge" class="badge mock" hidden>Mock data · not a result</span>
+    <span class="muted" style="margin-left:auto;font-size:13px"><kbd>←</kbd><kbd>→</kbd> step · <kbd>space</kbd> play · <kbd>b</kbd> next blunder</span>
+  </div>
 </header>
 
 <main>

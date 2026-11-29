@@ -98,7 +98,7 @@ const OG = (() => {
     f.className = "site";
     const links = /\/live\.html$/.test(location.pathname) ? LINKS.concat(OWNER_LINKS) : LINKS;
     f.innerHTML = `<nav aria-label="Links">${links.map(([t, u]) => `<a href="${u}" rel="noopener">${t}</a>`).join("")}</nav>
-      <p>Observability Gambit · Open Source Summit Japan, 7 Dec 2026 · Playing the AI needs a passcode from the owner; watching the recorded games and the tutorial do not.</p>`;
+      <p>Observability Gambit · Open Source Summit Japan, 7 Dec 2026 · Playing the AI needs a passcode; the recorded games and tutorial are open to all.</p>`;
     document.body.appendChild(f);
   }
   if (typeof document === "undefined") { /* loaded by a test, not a page */ }
