@@ -1,4 +1,4 @@
-/* Control room look + Trace pieces: shared by index.html, live.html and tutorial.html.
+/* Control room look + Trace pieces: shared by every page (index, replay, results, login, live, tutorial).
    Loaded after each page's own <style>, so it sets the palette (CSS variables) and the look.
    Dark slate, cyan accent, monospace numerals, glow on alerts. Colour is never the only signal:
    grade pills carry a shape, blunder and check carry a word on the square. */

@@ -425,7 +425,7 @@ keep the replay ready. The week before, play a rehearsal through `make live-mock
 or `make live` and pick the game you like: every finished game is written to
 `data/` like any other, so `make serve` replays it with the risk timeline, and
 `make replay GAME=<id>` puts its traces back into the stack. On stage, if the live
-game misbehaves, press **Recorded games ▸** (or open `/?game=<id>` directly): it
+game misbehaves, press **Recorded games ▸** (or open `/replay.html?game=<id>` directly): it
 is the same board and panels, driven by the recording instead of the model. Also
 keep a screen capture.
 
