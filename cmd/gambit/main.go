@@ -396,6 +396,7 @@ func serve(args []string) error {
 	model := fs.String("model", "out/model.json", "model bundle from `gambit analyze`")
 	traceURL := fs.String("trace-url", envOr("GAMBIT_TRACE_URL", web.ExploreTraceURL("http://localhost:3000")),
 		"trace deep link; {trace_id} is replaced. Default: the trace in Grafana Explore on the Tempo datasource")
+	faroURL := fs.String("faro-url", envOr("GAMBIT_FARO_URL", ""), "Grafana Faro collector URL: the pages then send browser telemetry (page loads, errors, web vitals) to Frontend Observability. The URL is public by design; empty = off")
 	publicData := fs.String("public-data", "", "a read-only folder of curated recorded games (games.jsonl, moves.jsonl) that anyone may watch; with --require-login, games in --data are shown only to people who are logged in")
 	requireLogin := fs.Bool("require-login", false, "only the public pages and --public-data games are reachable without X-Gambit-User, the header a proxy (Caddy) sets after it checks a passcode; every other path, including all of human mode and the coach, answers 401. Use only behind such a proxy")
 	live := fs.Bool("live", false, "human mode: play the agent from the stage UI (needs Stockfish and a model; see the model flags)")
@@ -418,7 +419,7 @@ func serve(args []string) error {
 	fs.Parse(args)
 	m.finish(fs)
 
-	opts := web.Options{Addr: *addr, DataDir: *data, ModelPath: *model, TraceURL: *traceURL, PublicDataDir: *publicData, RequireLogin: *requireLogin}
+	opts := web.Options{Addr: *addr, DataDir: *data, ModelPath: *model, TraceURL: *traceURL, FaroURL: *faroURL, PublicDataDir: *publicData, RequireLogin: *requireLogin}
 	if !*live {
 		return web.Serve(opts)
 	}

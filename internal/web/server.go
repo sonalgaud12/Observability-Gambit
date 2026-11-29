@@ -34,6 +34,10 @@ type Options struct {
 	DataDir   string
 	ModelPath string
 	TraceURL  string // see ExploreTraceURL; {trace_id} is replaced
+	// FaroURL is the Grafana Faro collector URL for browser telemetry (Frontend
+	// Observability). Empty turns it off. The URL is meant to be public; /faro.js
+	// hands it to the pages so no page hardcodes it.
+	FaroURL string
 
 	// PublicDataDir is a read-only folder of curated recorded games (the same
 	// games.jsonl and moves.jsonl layout as DataDir) that an anonymous visitor
@@ -123,6 +127,7 @@ func newServer(o Options) (*server, http.Handler, error) {
 	})
 	mux.HandleFunc("/login", s.login)
 	mux.HandleFunc("/healthz", s.healthz)
+	mux.HandleFunc("/faro.js", s.faro)
 	mux.HandleFunc("/api/config", s.config)
 	mux.HandleFunc("/api/games", s.listGames)
 	mux.HandleFunc("/api/game", s.game)

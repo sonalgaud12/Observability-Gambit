@@ -97,6 +97,7 @@ All set in `docker-compose.prod.yaml` from env vars, so a shared link cannot run
 The two game caps survive reboots and redeploys: the startup script rewrites
 `/etc/gambit/gambit.env` each time, and takes them from instance metadata attributes
 `gambit-max-games-per-hour` and `gambit-max-games-per-day` (plain integers, `0` = no cap).
+The pages' browser telemetry (Grafana Faro) is switched on by the metadata attribute `gambit-faro-url`, the app's collector URL from `gcx --context observabilitygambit frontend apps get gambit.gra.fan` (public by design; empty or absent = off).
 An attribute that is not set keeps the default above. Do not edit the env file by hand; set
 the attributes, then re-run the startup script (or reboot):
 

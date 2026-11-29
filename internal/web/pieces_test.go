@@ -198,7 +198,8 @@ func TestTagRendersWord(t *testing.T) {
 func TestPagesBundledAndGlyphFree(t *testing.T) {
 	srv := replayOnly(t)
 	glyphs := regexp.MustCompile("[♔-♟]")
-	ext := regexp.MustCompile(`(?:src|href)="(https?://[^"]+)"`)
+	// Resources the page loads: links people click (the talk, the slides, GitHub) are not among them.
+	ext := regexp.MustCompile(`<(?:script|link|img|iframe|source|video|audio)\b[^>]*?(?:src|href)="(https?://[^"]+)"`)
 	for _, p := range []string{"/index.html", "/live.html", "/tutorial.html"} {
 		_, page := getBody(t, srv.URL+p)
 		if glyphs.MatchString(page) {

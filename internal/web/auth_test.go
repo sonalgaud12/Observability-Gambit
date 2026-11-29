@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -274,7 +276,7 @@ func TestPublicAllowlist(t *testing.T) {
 		}
 	}
 	for p := range publicPaths {
-		if strings.HasPrefix(p, "/api/") || p == "/" || p == "/tutorial" || p == "/healthz" || p == "/favicon.ico" {
+		if strings.HasPrefix(p, "/api/") || p == "/" || p == "/tutorial" || p == "/healthz" || p == "/favicon.ico" || p == "/faro.js" {
 			continue
 		}
 		found := false
@@ -289,4 +291,34 @@ func TestPublicAllowlist(t *testing.T) {
 		t.Errorf("only GET and HEAD on a clean path are public")
 	}
 	t.Logf("public files: %v", public)
+}
+
+func TestFaroScript(t *testing.T) {
+	get := func(url string) string {
+		dir := t.TempDir()
+		for _, f := range []string{"games.jsonl", "moves.jsonl"} {
+			if err := os.WriteFile(filepath.Join(dir, f), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, h, err := newServer(Options{DataDir: dir, FaroURL: url})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", "/faro.js", nil))
+		if rec.Code != 200 {
+			t.Fatalf("status %d", rec.Code)
+		}
+		return rec.Body.String()
+	}
+	if off := get(""); strings.Contains(off, "initializeFaro") {
+		t.Error("with no --faro-url the script must not start Faro")
+	}
+	on := get("https://collector.example/collect/abc")
+	for _, want := range []string{"initializeFaro", `"https://collector.example/collect/abc"`, "delete item.meta.user"} {
+		if !strings.Contains(on, want) {
+			t.Errorf("faro.js lacks %q", want)
+		}
+	}
 }

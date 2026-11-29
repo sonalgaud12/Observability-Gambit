@@ -8,7 +8,7 @@
 #
 # Optional attributes (absent means the compose defaults apply):
 #
-#   gambit-max-games-per-hour, gambit-max-games-per-day
+#   gambit-max-games-per-hour, gambit-max-games-per-day, gambit-faro-url
 #
 # Secrets are NOT here: fetch-secrets.sh reads them from Secret Manager when the
 # gambit service starts.
@@ -25,6 +25,7 @@ GC_INSTANCE="$(md grafana-cloud-instance-id)"
 md_opt() { md "$1" 2>/dev/null || true; }
 MAX_PER_HOUR="$(md_opt gambit-max-games-per-hour)"
 MAX_PER_DAY="$(md_opt gambit-max-games-per-day)"
+FARO_URL="$(md_opt gambit-faro-url)"
 
 # --- Docker (from Docker's apt repository: compose v2 with `!override` support) ---
 if ! command -v docker >/dev/null 2>&1; then
@@ -72,6 +73,10 @@ for pair in "GAMBIT_MAX_GAMES_PER_HOUR=$MAX_PER_HOUR" "GAMBIT_MAX_GAMES_PER_DAY=
   [[ "${pair#*=}" =~ ^[0-9]+$ ]] || { echo "startup: ignoring non-numeric ${pair%%=*}"; continue; }
   echo "$pair" >>/etc/gambit/gambit.env
 done
+
+# The Faro collector URL is public by design (every page load shows it), so metadata is fine.
+# Only a plain https URL is accepted: the file is read by systemd and compose.
+if [[ "$FARO_URL" =~ ^https://[A-Za-z0-9./_-]+$ ]]; then echo "GAMBIT_FARO_URL=$FARO_URL" >>/etc/gambit/gambit.env; fi
 
 # --- the service ---
 install -m 0644 /opt/gambit/deploy/gcp/gambit.service /etc/systemd/system/gambit.service
