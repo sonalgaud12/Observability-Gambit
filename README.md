@@ -295,7 +295,7 @@ ground-truth label to the trace, then join it back to the trace's own telemetry.
 4. Record a screen capture of the whole flow as a fallback.
 
 **On stage** (no live LLM calls, no Wi-Fi dependency)
-1. `make serve`, open `http://localhost:8080/?game=<id>`, press <kbd>space</kbd>.
+1. `make serve`, open `http://localhost:8080/replay.html?game=<id>`, press <kbd>space</kbd>.
    Playback pauses automatically on the blunder.
 2. The moves before it: the **Incoming** panel shows the forecast risk for the
    agent's next move, computed from previous traces only.
