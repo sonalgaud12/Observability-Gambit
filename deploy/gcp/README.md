@@ -34,8 +34,9 @@ and by the game server (`--require-login`: `internal/web/auth.go`, the same list
   the passcode name) are in `./data` and are shown only after login.
 * The spend limits stay as they are: they apply to passcode holders, since nobody else can start a game.
   The provider spend limit is the backstop.
-* Logs: Docker rotates container logs (10 MB x 3). Caddy logs requests (IP, path, browser) to stdout. No
-  analytics, no cookies; the footer says so.
+* Logs: Docker rotates container logs (10 MB x 3). Caddy logs requests (IP, path, browser) to stdout.
+  The pages send browser telemetry through Grafana Faro when the `gambit-faro-url` metadata attribute is
+  set (see the Faro paragraph below).
 * To change the public games, see `deploy/public-data/README.md`. The Anthropic and OpenAI terms on
   publishing model output should be checked by the owner before the games go live.
 * `e2e.py` checks all of this through Caddy (`E2E_PUBLIC_ONLY=1` runs just the public and locked checks).
