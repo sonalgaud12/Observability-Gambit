@@ -42,7 +42,7 @@
 	@public {
 		method GET HEAD
 		path / /index.html /replay.html /tutorial.html /tutorial /results.html /login.html
-		path /og.css /og.js /tutorial-core.js /tutorial-text.js /favicon.ico /pieces/*
+		path /og.css /og.js /faro.js /tutorial-core.js /tutorial-text.js /favicon.ico /pieces/*
 	}
 	handle @public {
 		header Cache-Control "public, max-age=300"

@@ -16,9 +16,34 @@
   nav.tabs a:hover { color: var(--text); border-color: var(--line); }
   nav.tabs a[aria-current="page"] { color: var(--text); background: var(--panel); border-color: var(--line); }
   .muted { color: var(--muted); }
+  /* hero: the pitch beside a board that plays a real game */
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) min(440px, 42%); gap: 32px; align-items: center; }
+  .hero .cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .hero .cta a.btn { align-self: auto; padding: 10px 18px; }
+  .stage { width: 100%; }
+  #hero { position: relative; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(8, minmax(0, 1fr)); aspect-ratio: 1; width: 100%; container-type: inline-size; border-radius: 4px; overflow: hidden;
+    box-shadow: 0 0 0 1px #3fd8e655, 0 0 0 6px #0b141c, 0 0 0 7px #243444, 0 20px 60px #000c; }
+  #hero .sq { position: relative; display: flex; }
+  #hero .sq.l { background: var(--light-sq); } #hero .sq.d { background: var(--dark-sq); }
+  #hero .sq.last::after { content: ""; position: absolute; inset: 0; background: #3fd8e655; box-shadow: inset 0 0 0 3px #3fd8e6cc; }
+  #hero .coord { position: absolute; left: 3px; top: 1px; font-size: clamp(7px, 2cqw, 11px); }
+  #hero .coord.file { left: auto; top: auto; right: 3px; bottom: 1px; }
+  #hero .pcs { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+  #hero .pcs .pc { position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%; z-index: 2; }
+  #hero .pcs .pc.moving { z-index: 4; }
+  #hero .pcs .pc.gone { opacity: 0; transform-origin: center; }
+  .caption { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 14px; font: 13px var(--mono); color: var(--muted); min-height: 2.6em; }
+  .caption b { color: var(--accent); font-weight: 700; }
+  .caption .mv { color: var(--text); font-size: 15px; }
+  @media (prefers-reduced-motion: no-preference) {
+    #hero .pcs .pc { transition: transform .55s cubic-bezier(.3,.7,.2,1), opacity .35s; }
+    #hero .pcs .pc.gone { transition-delay: .25s; }
+  }
+  @media (max-width: 760px) { .hero { grid-template-columns: minmax(0, 1fr); gap: 20px; } .stage { max-width: 440px; margin: 0 auto; } }
 </style>
 <link rel="stylesheet" href="og.css">
 <script src="og.js"></script>
+<script src="faro.js" defer></script>
 </head>
 <body>
 <header>
@@ -34,7 +59,19 @@
 
 <main class="page">
   <h2 class="sr-only">What you can do here</h2>
-  <p class="lead">An AI agent plays chess against a chess engine. Every move it makes is a trace, and the engine grades every move, so we can ask whether the trace shows the blunder coming. Here you can learn the game, watch real games move by move, and read the numbers.</p>
+  <div class="hero">
+    <div>
+      <p class="lead">An AI agent plays chess against a chess engine. Every move it makes is a trace, and the engine grades every move, so we can ask whether the trace shows the blunder coming. Here you can learn the game, watch real games move by move, and read the numbers.</p>
+      <div class="cta">
+        <a class="btn primary" href="replay.html">Watch the stage game</a>
+        <a class="btn" href="https://gra.fan/ogslides" rel="noopener">Read the slides</a>
+      </div>
+    </div>
+    <div class="stage">
+      <div id="hero" role="img" aria-label="A chess board playing the opening of a real game between Claude Opus 5.5 and Stockfish"></div>
+      <div class="caption" aria-hidden="true"><span id="heroMove" class="mv">&nbsp;</span><span>Opus 5.5 <b>vs</b> Stockfish · real game</span></div>
+    </div>
+  </div>
 
   <ul class="cards">
     <li class="card">
@@ -64,6 +101,68 @@
 
 <script>
 const $ = (s) => document.querySelector(s);
+// The board on the front page plays the first moves of a real game (the stage game, Opus 5.5 as white), looping.
+// It reuses the app's own pieces (og.js, pieces/*.svg) and sends no request of its own.
+(() => {
+  const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+  const LINE = "e2e4 c7c5 g1f3 a7a6 c2c3 d7d5 e4d5 g8f6 c3c4 c8g4 f1e2 h7h6 e1g1 d8c7 b1c3 e7e6 d5e6 g4e6 d2d4 f8d6 d4d5 e6c8".split(" ");
+  const SAN = "e4 c5 Nf3 a6 c3 d5 exd5 Nf6 c4 Bg4 Be2 h6 O-O Qc7 Nc3 e6 dxe6 Bxe6 d4 Bd6 d5 Bc8".split(" ");
+  const el = $("#hero"), label = $("#heroMove");
+  const files = "abcdefgh";
+  const xy = (sq) => [files.indexOf(sq[0]), 8 - Number(sq[1])];
+  let pieces, nextId, timer, ply;
+  // Squares: static, drawn once (white at the bottom).
+  let sq = "";
+  for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++)
+    sq += `<div class="sq ${(r + f) % 2 === 0 ? "l" : "d"}" data-sq="${files[f]}${8 - r}">${f === 0 ? `<span class="coord">${8 - r}</span>` : ""}${r === 7 ? `<span class="coord file">${files[f]}</span>` : ""}</div>`;
+  el.innerHTML = sq + '<div class="pcs"></div>';
+  const layer = el.querySelector(".pcs");
+  const place = (p, s) => { const [f, r] = xy(s); p.sq = s; p.el.style.transform = `translate(${f * 100}%, ${r * 100}%)`; };
+  function reset() {
+    layer.innerHTML = ""; pieces = []; nextId = 0; ply = 0;
+    START.split("/").forEach((row, r) => { let f = 0; for (const ch of row) { if (/\d/.test(ch)) { f += +ch; continue; } add(ch, files[f] + (8 - r)); f++; } });
+    el.querySelectorAll(".sq.last").forEach(e => e.classList.remove("last"));
+    label.innerHTML = "&nbsp;";
+  }
+  function add(ch, s) {
+    const t = document.createElement("div"); t.innerHTML = OG.pc(ch);
+    const e = t.firstChild; layer.appendChild(e);
+    const p = { el: e, sq: s, ch }; place(p, s); pieces.push(p); return p;
+  }
+  const at = (s) => pieces.find(p => p.sq === s);
+  function move(uci, animate) {
+    const from = uci.slice(0, 2), to = uci.slice(2, 4), p = at(from);
+    const hit = at(to);
+    if (hit) { hit.el.classList.add("gone"); hit.sq = ""; pieces = pieces.filter(x => x !== hit); setTimeout(() => hit.el.remove(), animate ? 700 : 0); }
+    p.el.classList.add("moving"); place(p, to);
+    setTimeout(() => p.el.classList.remove("moving"), animate ? 700 : 0);
+    // Castling: the rook jumps too.
+    if (p.ch.toLowerCase() === "k" && Math.abs(files.indexOf(from[0]) - files.indexOf(to[0])) === 2) {
+      const row = from[1], kingside = to[0] === "g", rook = at((kingside ? "h" : "a") + row);
+      if (rook) place(rook, (kingside ? "f" : "d") + row);
+    }
+    el.querySelectorAll(".sq.last").forEach(e => e.classList.remove("last"));
+    el.querySelector(`[data-sq="${from}"]`).classList.add("last"); el.querySelector(`[data-sq="${to}"]`).classList.add("last");
+  }
+  function step() {
+    if (ply >= LINE.length) { // hold the final position a moment, then start over
+      timer = setTimeout(() => { reset(); timer = setTimeout(step, 1200); }, 2600); return;
+    }
+    move(LINE[ply], true);
+    label.textContent = `${Math.floor(ply / 2) + 1}${ply % 2 ? "…" : "."} ${SAN[ply]}`;
+    ply++;
+    timer = setTimeout(step, 1150);
+  }
+  reset();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { // a still position, no motion
+    for (let i = 0; i < 16; i++) move(LINE[i], false);
+    ply = 16; label.textContent = "8… e6";
+    return;
+  }
+  timer = setTimeout(step, 1200);
+  // Do not burn cycles on a hidden tab.
+  document.addEventListener("visibilitychange", () => { clearTimeout(timer); if (!document.hidden) timer = setTimeout(step, 600); });
+})();
 (async () => {
   let cfg = {};
   try { cfg = await (await fetch("api/config")).json(); } catch (e) { return; }

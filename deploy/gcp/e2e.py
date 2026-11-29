@@ -123,7 +123,7 @@ def tag(span, k):
 
 # --- the public part and the locked part -------------------------------------------------------
 PUBLIC_PAGES = ["/", "/replay.html", "/tutorial.html", "/results.html", "/login.html",
-                "/og.css", "/og.js", "/pieces/wK.svg", "/api/config", "/api/games"]
+                "/og.css", "/og.js", "/faro.js", "/pieces/wK.svg", "/api/config", "/api/games"]
 # Everything that can reach a model, a page that leads to it, and paths nobody has listed.
 LOCKED = [("POST", "/api/live/new", {"human_color": "white"}), ("POST", "/api/live/move", {"id": "x", "move": "e2e4"}),
           ("POST", "/api/live/coach", {"id": "x", "ply": 1}), ("POST", "/api/live/resign", {"id": "x"}),

@@ -66,10 +66,18 @@
   .legend span::before { content: ""; display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; background: currentColor; }
   a.trace { color: var(--accent); text-decoration: none; font-weight: 600; }
   a.trace:hover { text-decoration: underline; }
+  .movehead { position: relative; }
+  .has-tip { cursor: help; border-bottom: 2px dotted var(--muted); }
+  .has-tip:focus-visible { border-bottom-color: var(--accent); }
+  .sanTip { position: absolute; left: 0; top: 100%; z-index: 20; margin-top: 6px; max-width: min(34ch, 100%); padding: 8px 12px; background: #0b1620; color: var(--text); border: 1px solid var(--accent); border-radius: 4px;
+    font: 500 14px/1.4 var(--ui); letter-spacing: 0; text-transform: none; box-shadow: 0 6px 24px #000a; visibility: hidden; opacity: 0; pointer-events: none; }
+  .movehead:hover .sanTip, .movehead:focus-within .sanTip, .movehead.tipOpen .sanTip { visibility: visible; opacity: 1; }
   kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 12px; color: var(--muted); }
 </style>
 <link rel="stylesheet" href="og.css">
 <script src="og.js"></script>
+<script src="tutorial-text.js"></script>
+<script src="faro.js" defer></script>
 </head>
 <body>
 <header>
@@ -110,22 +118,36 @@
 <div id="announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <section class="timeline">
-  <svg id="tl" role="img" aria-label="Risk over the game. The same numbers are in the move panel as you step."></svg>
+  <svg id="tl" role="img" aria-label="Blunder risk for each of the agent's moves over the game: forecast and at the move. This is the chance the next move is a blunder, not the chance of losing. The same numbers are in the move panel as you step." aria-describedby="riskNote"></svg>
   <div class="legend">
-    <span style="color:var(--risk)">Forecast risk (previous traces only)</span>
-    <span style="color:var(--risk2)">At-move risk (this move's trace)</span>
+    <span style="color:var(--risk)">Blunder risk, forecast (previous traces only)</span>
+    <span style="color:var(--risk2)">Blunder risk at the move (this move's trace)</span>
     <span style="color:var(--muted)">Alert threshold</span>
   </div>
+  <p class="muted" id="riskNote" style="margin:10px 2px 0;font-size:14px;line-height:1.55;max-width:80ch"></p>
 </section>
 
 <script>
 const CLASS_COLOR = { best: "var(--best)", good: "var(--good)", inaccuracy: "var(--inaccuracy)", mistake: "var(--mistake)", blunder: "var(--blunder)" };
 const $ = (s) => document.querySelector(s);
 let cfg = {}, data = null, idx = 0, timer = null, flip = false;
+// The game the replay opens on: the stage game, where Opus 5.5 is ahead and then leaves its queen hanging on
+// move 42. It opens one ply before that move (ply 83, Qd4). A link with ?game= (and ?ply=) still wins.
+const DEFAULT_GAME = "opus-g20261124T121455-0038", DEFAULT_PLY = 82;
 
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
+// The note under the chart is in the language the tutorial uses: ?lang=, else the choice saved there, else English.
+function riskNote() {
+  const TX = TutorialText.TEXT;
+  let lang = new URLSearchParams(location.search).get("lang");
+  try { if (!TX[lang]) lang = localStorage.getItem("gambit.tutorial.lang"); } catch (e) { lang = null; }
+  if (!TX[lang]) lang = "en";
+  const n = $("#riskNote"); n.textContent = TX[lang].ui.riskNote; n.lang = lang;
+}
+
 async function init() {
+  riskNote();
   cfg = await (await fetch("api/config")).json();
   if (cfg.mock) $("#mockBadge").hidden = false;
   OG.playTab($("#liveTab"), cfg);
@@ -140,8 +162,12 @@ async function init() {
   }
   pick.onchange = () => load(pick.value, 0);
   const q = new URLSearchParams(location.search);
-  const start = q.get("game") || (games[0] && games[0].game_id);
-  if (start) { pick.value = start; await load(start, Number(q.get("ply") || 0)); }
+  const asked = q.get("game");
+  const hasDefault = games.some(g => g.game_id === DEFAULT_GAME);
+  const start = asked || (hasDefault ? DEFAULT_GAME : games[0] && games[0].game_id);
+  // With no link to follow, the stage game goes first in the list as well, so the list and the board agree.
+  if (!asked && hasDefault) { const o = [...pick.options].find(o => o.value === DEFAULT_GAME); pick.insertBefore(o, pick.firstChild); }
+  if (start) { pick.value = start; await load(start, q.get("ply") != null ? Number(q.get("ply")) : (!asked && start === DEFAULT_GAME ? DEFAULT_PLY : 0)); }
 }
 
 async function load(id, ply) {
@@ -151,6 +177,24 @@ async function load(id, ply) {
   idx = Math.min(ply, data.plies.length);
   render();
 }
+
+// The plain-words reading of the move at ply index i (0-based) in `plies`: from its SAN and the position before it.
+function explain(san, i) { return OG.explainMove(san, fenAt(i)); }
+// The move as a focusable element: hover, keyboard focus and a tap each show the same words, and a screen reader
+// reads them as its description.
+function sanHtml(text, san, i) {
+  const words = explain(san, i);
+  if (!words) return `<div class="san">${esc(text)}</div>`;
+  return `<div class="san has-tip" tabindex="0" role="button" aria-describedby="sanTip" aria-label="${esc(text)}. ${esc(words)}">${esc(text)}</div><span class="sanTip" id="sanTip" role="tooltip">${esc(words)}</span>`;
+}
+// A tap on the move toggles the text (there is no hover on a phone); Escape or a tap elsewhere closes it.
+document.addEventListener("click", (e) => {
+  const t = e.target.closest && e.target.closest(".has-tip");
+  document.querySelectorAll(".movehead.tipOpen").forEach(h => { if (!t || h !== t.parentNode) h.classList.remove("tipOpen"); });
+  if (t) t.parentNode.classList.toggle("tipOpen");
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.classList && e.target.classList.contains("has-tip")) e.target.parentNode.classList.toggle("tipOpen"); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".movehead.tipOpen").forEach(h => h.classList.remove("tipOpen")); });
 
 function fenAt(i) { return i === 0 ? data.start_fen : data.plies[i - 1].fen_after; }
 
@@ -244,13 +288,13 @@ function renderPanel() {
              ${g.batch ? `<p class="muted">Recorded in batch ${esc(g.batch)}.</p>` : ""}`;
   } else if (cur.agent) {
     const a = cur.agent;
-    html += `<div class="movehead"><div class="san">${a.move_number}${a.color === "black" ? "…" : "."} ${esc(a.san)}</div>
+    html += `<div class="movehead">${sanHtml(`${a.move_number}${a.color === "black" ? "…" : "."} ${a.san}`, a.san, idx - 1)}
       <span class="cls" data-g="${a.class}" style="background:${CLASS_COLOR[a.class]}">${a.class}</span>
       <span class="who">agent · ${esc(a.model)}</span><span style="margin-left:auto">${traceLink(a.trace_id)}</span></div>`;
     if (["mistake", "blunder", "inaccuracy"].includes(a.class)) {
       html += `<p class="muted" style="margin:6px 0 0">Engine preferred <b style="color:var(--text)">${esc(a.best_move)}</b> · win chance dropped ${(a.win_chance_drop * 50).toFixed(0)} points · eval ${fmtCP(a.eval_before_cp)} → ${fmtCP(a.eval_after_cp)}</p>`;
     }
-    html += `<div class="meters">${riskMeter("Forecast (before it was asked)", "forecast", a.risk && a.risk.forecast)}${riskMeter("At-move (before it was played)", "at_move", a.risk && a.risk.at_move)}</div>`;
+    html += `<div class="meters">${riskMeter("Blunder risk, forecast (before it was asked)", "forecast", a.risk && a.risk.forecast)}${riskMeter("Blunder risk at the move (before it was played)", "at_move", a.risk && a.risk.at_move)}</div>`;
     const chip = (k, v, hot) => `<span class="chip ${hot ? "hot" : ""}"><b>${k}</b>${v}</span>`;
     html += `<div class="chips">
       ${chip("latency", (a.latency_ms / 1000).toFixed(2) + "s")}
@@ -265,7 +309,7 @@ function renderPanel() {
       ${chip("legal moves", a.legal_move_count)}</div>`;
     if (a.reasoning) html += `<div class="reasoning">${esc(a.reasoning)}</div>`;
   } else {
-    html += `<div class="movehead"><div class="san">${Math.ceil(cur.ply / 2)}${cur.ply % 2 === 0 ? "…" : "."} ${esc(cur.san)}</div><span class="who">${data.game.mode === "human" ? "Human" : "Stockfish"}</span></div>`;
+    html += `<div class="movehead">${sanHtml(`${Math.ceil(cur.ply / 2)}${cur.ply % 2 === 0 ? "…" : "."} ${cur.san}`, cur.san, idx - 1)}<span class="who">${data.game.mode === "human" ? "Human" : "Stockfish"}</span></div>`;
   }
   // The "before move 23" moment: risk for the agent's NEXT move, known now.
   const nxt = nextAgentPly(idx);
@@ -273,7 +317,7 @@ function renderPanel() {
     const r = nxt.agent.risk.forecast, th = cfg.models.forecast.threshold, alert = r >= th;
     html += `<div class="incoming ${alert ? "alert" : ""}"><b>Incoming: agent's move ${nxt.agent.move_number}</b>
       <span class="muted"> · forecast from previous traces only</span>
-      <div style="font-size:20px;font-weight:700;margin-top:4px;color:${alert ? "var(--blunder)" : "var(--text)"}">${(r * 100).toFixed(0)}% risk${alert ? " · warning before it is requested" : ""}</div></div>`;
+      <div style="font-size:20px;font-weight:700;margin-top:4px;color:${alert ? "var(--blunder)" : "var(--text)"}">${(r * 100).toFixed(0)}% blunder risk${alert ? " · warning before it is requested" : ""}</div></div>`;
   }
   p.innerHTML = html;
 }
@@ -327,12 +371,12 @@ function announce() {
   if (!cur) t += " Start of the game.";
   else {
     const a = cur.agent;
-    t += ` ${Math.ceil(cur.ply / 2)}${cur.ply % 2 === 0 ? "..." : "."} ${cur.san}`;
+    t += ` ${Math.ceil(cur.ply / 2)}${cur.ply % 2 === 0 ? "..." : "."} ${cur.san}. ${explain(cur.san, idx - 1)}`;
     if (a) {
       t += `, agent move, ${a.class}.`;
       if (["inaccuracy", "mistake", "blunder"].includes(a.class)) t += ` Engine preferred ${a.best_move}.`;
       const f = a.risk && a.risk.forecast, m = cfg.models && cfg.models.forecast;
-      if (f != null && m) t += ` Forecast risk ${(f * 100).toFixed(0)} percent${f >= m.threshold ? ", alert" : ""}.`;
+      if (f != null && m) t += ` Blunder risk, forecast: ${(f * 100).toFixed(0)} percent${f >= m.threshold ? ", alert" : ""}.`;
     } else t += `, ${data.game.mode === "human" ? "human" : "Stockfish"} move.`;
     if (/#$/.test(cur.san)) t += " Checkmate.";
     else if (/\+$/.test(cur.san)) t += " Check.";

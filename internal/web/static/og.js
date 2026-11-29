@@ -26,6 +26,42 @@ const OG = (() => {
     }
     return null;
   }
+  // A move in plain words, from its SAN and the position before it (fenBefore): "Knight moves to f3",
+  // "Pawn on the d-file takes the knight on e5. Check.". Spells out captures (x, and which piece was taken),
+  // check (+), mate (#), castling (O-O, O-O-O) and promotion (=Q). Returns "" when the text is not a move.
+  function explainMove(san, fenBefore) {
+    const t = String(san || "").trim();
+    const tail = (/#$/.test(t) ? " Checkmate." : /\+$/.test(t) ? " Check." : "");
+    if (/^(O-O-O|0-0-0)[+#]?$/.test(t)) return "Castles queenside: the king moves two squares toward the a-file rook, and the rook jumps to the other side of it." + tail;
+    if (/^(O-O|0-0)[+#]?$/.test(t)) return "Castles kingside: the king moves two squares toward the h-file rook, and the rook jumps to the other side of it." + tail;
+    const m = t.match(/^([KQRBN])?([a-h])?([1-8])?(x)?([a-h][1-8])(?:=([QRBN]))?[+#]?$/);
+    if (!m) return "";
+    const [, p, ff, fr, x, to, promo] = m;
+    const mover = p ? NAME[p.toLowerCase()] : "pawn";
+    const cap = (s) => s[0].toUpperCase() + s.slice(1);
+    // Which piece stood on the target square (nothing there but "x" on a pawn move is en passant).
+    let taken = "";
+    if (x && fenBefore) {
+      const rows = fenBefore.split(" ")[0].split("/");
+      const file = "abcdefgh".indexOf(to[0]), row = 8 - Number(to[1]);
+      let f = 0, ch = "";
+      for (const c of rows[row] || "") { if (/\d/.test(c)) f += +c; else { if (f === file) ch = c; f++; } }
+      taken = ch ? NAME[ch.toLowerCase()] : (mover === "pawn" ? "pawn" : "");
+    }
+    const from = ff && fr ? ` from ${ff}${fr}` : ff ? ` on the ${ff}-file` : fr ? ` on rank ${fr}` : "";
+    let s;
+    if (x) s = `${cap(mover)}${mover === "pawn" && ff ? ` on the ${ff}-file` : from} takes ${taken ? `the ${taken} on ${to}` : to}`;
+    else s = `${cap(mover)}${from} moves to ${to}`;
+    if (x && mover === "pawn" && fenBefore) {
+      const rows = fenBefore.split(" ")[0].split("/");
+      const file = "abcdefgh".indexOf(to[0]), row = 8 - Number(to[1]);
+      let f = 0, occ = false;
+      for (const c of rows[row] || "") { if (/\d/.test(c)) f += +c; else { if (f === file) occ = true; f++; } }
+      if (!occ) s += " (en passant)";
+    }
+    if (promo) s += ` and promotes to a ${NAME[promo.toLowerCase()]}`;
+    return s + "." + tail;
+  }
   // Text tags on squares: words, not only colour.
   const tag = (word, pos) => `<span class="tag ${pos}">${word}</span>`;
   // The "Play the agent" tab. Playing the agent calls an AI model, so it is behind a login.
@@ -45,25 +81,27 @@ const OG = (() => {
   const LINKS = [
     ["The talk", "https://events.linuxfoundation.org/open-source-summit-japan/"],
     ["Code on GitHub", "https://github.com/sonalgaud12/Observability-Gambit"],
-    ["Live status page", "https://gra.fan/ogpage"],
+    ["Slides", "https://gra.fan/ogslides"],
   ];
+  // The owners' status page is for the two owners: it is offered only behind the login (the live game page).
+  const OWNER_LINKS = [["Live status page", "https://gra.fan/ogpage"]];
   function chrome() {
     const main = document.querySelector("main");
     if (main && !main.id) main.id = "main";
-    if (main && !document.querySelector(".skip")) {
+    if (main && !document.querySelector(".skip-link")) {
       const a = document.createElement("a");
-      a.className = "skip"; a.href = "#" + main.id; a.textContent = "Skip to content";
+      a.className = "skip-link"; a.href = "#" + main.id; a.textContent = "Skip to content";
       document.body.insertBefore(a, document.body.firstChild);
     }
     if (document.querySelector("footer.site")) return;
     const f = document.createElement("footer");
     f.className = "site";
-    f.innerHTML = `<nav aria-label="Links">${LINKS.map(([t, u]) => `<a href="${u}" rel="noopener">${t}</a>`).join("")}</nav>
-      <p>Observability Gambit · Open Source Summit Japan, 7 Dec 2026. Playing the AI needs a passcode from the owner; watching the recorded games and the tutorial do not.</p>
-      <p class="privacy">Privacy: no cookies, no analytics. The web server keeps a short request log (IP address, page, browser), rotated automatically, to run and protect the site.</p>`;
+    const links = /\/live\.html$/.test(location.pathname) ? LINKS.concat(OWNER_LINKS) : LINKS;
+    f.innerHTML = `<nav aria-label="Links">${links.map(([t, u]) => `<a href="${u}" rel="noopener">${t}</a>`).join("")}</nav>
+      <p>Observability Gambit · Open Source Summit Japan, 7 Dec 2026 · Playing the AI needs a passcode from the owner; watching the recorded games and the tutorial do not.</p>`;
     document.body.appendChild(f);
   }
   if (typeof document === "undefined") { /* loaded by a test, not a page */ }
   else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", chrome); else chrome();
-  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, tag, playTab, LINKS };
+  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, explainMove, tag, playTab, LINKS };
 })();

@@ -40,6 +40,7 @@ var publicPaths = map[string]bool{
 	"/og.js":            true,
 	"/tutorial-core.js": true,
 	"/tutorial-text.js": true,
+	"/faro.js":          true,
 	"/favicon.ico":      true,
 	"/healthz":          true,
 	// The read-only data. Which games they list depends on who is asking.

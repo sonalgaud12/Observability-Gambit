@@ -106,6 +106,8 @@ gcloud compute instances add-metadata <vm> --zone <zone> \
 gcloud compute ssh <vm> --zone <zone> -- sudo google_metadata_script_runner startup
 ```
 
+The pages' browser telemetry (Grafana Faro) is switched on by the metadata attribute `gambit-faro-url`, the app's collector URL from `gcx --context observabilitygambit frontend apps get gambit.gra.fan` (public by design; empty or absent = off).
+
 Also set a monthly spend cap on both provider accounts (the plan assumes about $50 a month on
 Anthropic): it is the backstop if everything else is wrong. Games on Haiku 5.5 cost about
 $0.04 each (measured in the 200-game run).
