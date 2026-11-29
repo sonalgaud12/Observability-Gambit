@@ -117,12 +117,13 @@
 <div id="announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <section class="timeline">
-  <svg id="tl" role="img" aria-label="Risk over the game. The same numbers are in the move panel as you step."></svg>
+  <svg id="tl" role="img" aria-label="Blunder risk for each of the agent's moves over the game: forecast and at the move. This is the chance the next move is a blunder, not the chance of losing. The same numbers are in the move panel as you step." aria-describedby="riskNote"></svg>
   <div class="legend">
-    <span style="color:var(--risk)">Forecast risk (previous traces only)</span>
-    <span style="color:var(--risk2)">At-move risk (this move's trace)</span>
+    <span style="color:var(--risk)">Blunder risk, forecast (previous traces only)</span>
+    <span style="color:var(--risk2)">Blunder risk at the move (this move's trace)</span>
     <span style="color:var(--muted)">Alert threshold</span>
   </div>
+  <p class="muted" id="riskNote" style="margin:8px 2px 0;font-size:13px;max-width:90ch">Blunder risk is the chance that the agent's next move is a blunder, not the chance of losing the game. It can fall late in a game that is already lost, because fewer legal moves and simpler replies leave fewer ways to go wrong.</p>
 </section>
 
 <script>
@@ -282,7 +283,7 @@ function renderPanel() {
     if (["mistake", "blunder", "inaccuracy"].includes(a.class)) {
       html += `<p class="muted" style="margin:6px 0 0">Engine preferred <b style="color:var(--text)">${esc(a.best_move)}</b> · win chance dropped ${(a.win_chance_drop * 50).toFixed(0)} points · eval ${fmtCP(a.eval_before_cp)} → ${fmtCP(a.eval_after_cp)}</p>`;
     }
-    html += `<div class="meters">${riskMeter("Forecast (before it was asked)", "forecast", a.risk && a.risk.forecast)}${riskMeter("At-move (before it was played)", "at_move", a.risk && a.risk.at_move)}</div>`;
+    html += `<div class="meters">${riskMeter("Blunder risk, forecast (before it was asked)", "forecast", a.risk && a.risk.forecast)}${riskMeter("Blunder risk at the move (before it was played)", "at_move", a.risk && a.risk.at_move)}</div>`;
     const chip = (k, v, hot) => `<span class="chip ${hot ? "hot" : ""}"><b>${k}</b>${v}</span>`;
     html += `<div class="chips">
       ${chip("latency", (a.latency_ms / 1000).toFixed(2) + "s")}
@@ -305,7 +306,7 @@ function renderPanel() {
     const r = nxt.agent.risk.forecast, th = cfg.models.forecast.threshold, alert = r >= th;
     html += `<div class="incoming ${alert ? "alert" : ""}"><b>Incoming: agent's move ${nxt.agent.move_number}</b>
       <span class="muted"> · forecast from previous traces only</span>
-      <div style="font-size:20px;font-weight:700;margin-top:4px;color:${alert ? "var(--blunder)" : "var(--text)"}">${(r * 100).toFixed(0)}% risk${alert ? " · warning before it is requested" : ""}</div></div>`;
+      <div style="font-size:20px;font-weight:700;margin-top:4px;color:${alert ? "var(--blunder)" : "var(--text)"}">${(r * 100).toFixed(0)}% blunder risk${alert ? " · warning before it is requested" : ""}</div></div>`;
   }
   p.innerHTML = html;
 }
@@ -364,7 +365,7 @@ function announce() {
       t += `, agent move, ${a.class}.`;
       if (["inaccuracy", "mistake", "blunder"].includes(a.class)) t += ` Engine preferred ${a.best_move}.`;
       const f = a.risk && a.risk.forecast, m = cfg.models && cfg.models.forecast;
-      if (f != null && m) t += ` Forecast risk ${(f * 100).toFixed(0)} percent${f >= m.threshold ? ", alert" : ""}.`;
+      if (f != null && m) t += ` Blunder risk, forecast: ${(f * 100).toFixed(0)} percent${f >= m.threshold ? ", alert" : ""}.`;
     } else t += `, ${data.game.mode === "human" ? "human" : "Stockfish"} move.`;
     if (/#$/.test(cur.san)) t += " Checkmate.";
     else if (/\+$/.test(cur.san)) t += " Check.";
