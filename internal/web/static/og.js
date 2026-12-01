@@ -161,7 +161,39 @@ const OG = (() => {
     if (ts && (o.ai || o.thinking)) out.push({ k: "trace", t: "trace " + ts });
     return out;
   }
+  // ---- live page: full-board layout (about half a screen wide) ----
+  // Whether the full-board layout is on. ?compact=1 forces it, ?compact=0 forbids it; otherwise it follows the window
+  // width: about half of a 1920 px screen, 800 to 1100 px. Below 800 the page stacks as it does on a phone.
+  function compactMode(param, width) {
+    if (param === "1") return true;
+    if (param === "0") return false;
+    return width >= 800 && width <= 1100;
+  }
+  // The AI's move as an arrow on an 8 x 8 board (one unit per square, the top left corner of the board is 0,0).
+  // uci is "e2e4"; flipped is true when the board is shown from Black's side. Returns {points} for one SVG polygon
+  // (shaft and head in a single outline, tip just inside the landing square), or null when uci is not a move.
+  function arrowShape(uci, flipped) {
+    const m = /^([a-h])([1-8])([a-h])([1-8])/.exec(String(uci || ""));
+    if (!m) return null;
+    const c = (f, r) => flipped ? [7 - "abcdefgh".indexOf(f) + 0.5, +r - 1 + 0.5] : ["abcdefgh".indexOf(f) + 0.5, 8 - +r + 0.5];
+    const [x1, y1] = c(m[1], m[2]), [x2, y2] = c(m[3], m[4]);
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    if (!len) return null;
+    const dx = (x2 - x1) / len, dy = (y2 - y1) / len, px = -dy, py = dx;
+    const SHAFT = 0.085, HEAD_W = 0.27, HEAD_LEN = 0.46;
+    const tip = [x2 - dx * 0.1, y2 - dy * 0.1], start = [x1 + dx * 0.22, y1 + dy * 0.22];
+    const base = [tip[0] - dx * HEAD_LEN, tip[1] - dy * HEAD_LEN];
+    const at = (o, k, w) => [o[0] + px * k * w, o[1] + py * k * w];
+    const pts = [at(start, 1, SHAFT), at(base, 1, SHAFT), at(base, 1, HEAD_W), tip, at(base, -1, HEAD_W), at(base, -1, SHAFT), at(start, -1, SHAFT)];
+    return { points: pts.map(p => p[0].toFixed(3) + "," + p[1].toFixed(3)).join(" "), tip, start };
+  }
+  // Is the point (x, y) inside rect (anything with left, right, top, bottom), give or take pad pixels? The floating
+  // last-move strip fades while the pointer is over it, so it never hides a square you want to click.
+  function nearRect(x, y, rect, pad) {
+    const p = pad || 0;
+    return !!rect && x >= rect.left - p && x <= rect.right + p && y >= rect.top - p && y <= rect.bottom + p;
+  }
   if (typeof document === "undefined") { /* loaded by a test, not a page */ }
   else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", chrome); else chrome();
-  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, explainMove, tag, playTab, LINKS, evalShare, evalLabel, pairMoves, traceSuffix, thinkTime, stripParts };
+  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, explainMove, tag, playTab, LINKS, evalShare, evalLabel, pairMoves, traceSuffix, thinkTime, stripParts, compactMode, arrowShape, nearRect };
 })();
