@@ -482,7 +482,21 @@ Stockfish games' traces if it wants to show them.
    `human_graded` and `agent_graded`), so there is no extra search. It starts at 0.0,
    catches up when a grade arrives, and is thin and unlabelled on narrow screens.
    The replay and tutorial pages could reuse `OG.evalShare` and `OG.evalLabel`.
-5. Click any agent move in the move list to bring its panel and trace back.
+5. **One move list, one last-move strip.** The panel to the right of the board lists every
+   move in pairs (`1. Nf3 d5`); each AI move carries its grade chip, think time and the last
+   4 characters of its trace ID, and the coach's comment sits under its pair. The list scrolls
+   inside its own box and keeps the newest move in view. Under the board a strip shows the
+   same fields the deck's slide 7 does, always visible:
+   `You: Nf3 · AI: d5 · GOOD · 3.0 s · trace …9e7f` (the suffix is the trace ID's last four
+   hex characters, lower case; it is left out if the game has no trace ID, and while the AI
+   thinks the strip shows its clock). The AI's move is also shaded violet on the board (both
+   squares) until it moves again. Click any move in the list to bring its panel and trace back.
+   **Split screen.** At about half a screen wide (700-1100 px) the page switches to a compact
+   layout by itself: the board is sized to the window height, the list sits beside it in a fixed-height
+   box, and the long text (piece key, grade legend, tutorial blurbs, the model's reasoning) folds away.
+   `live.html?compact=1` forces it at any width, `?compact=0` turns it off. The helpers behind the list
+   and the strip (`OG.pairMoves`, `OG.traceSuffix`, `OG.thinkTime`, `OG.stripParts`) are tested in
+   `internal/web/jstest/live.test.mjs`, which `go test ./internal/web` runs.
 6. When the game ends the status box links to its replay, with the risk timeline.
 
 ### What happens when things go wrong

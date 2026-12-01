@@ -120,7 +120,48 @@ const OG = (() => {
     const v = Math.round(Math.abs(cp)) / 100;
     return (cp > 0 && v >= 0.05 ? "+" : cp < 0 && v >= 0.05 ? "-" : "") + v.toFixed(1);
   }
+  // ---- live page: one move list, and the "last move" strip ----
+  // Plies (one half-move each, numbered from 1 = White's first move) paired by move number:
+  // [{n:1, white:ply, black:ply|null}, ...]. A ply is placed by its number, not by its position in the list,
+  // so a game where the person plays Black (the AI opens) still pairs "1. e4 e5". A lone Black ply
+  // (a list that starts mid-game) gets white: null.
+  function pairMoves(plies) {
+    const rows = [], byN = {};
+    for (const p of plies || []) {
+      const n = Math.ceil(p.ply / 2);
+      let row = byN[n];
+      if (!row) { row = byN[n] = { n, white: null, black: null }; rows.push(row); }
+      row[p.ply % 2 === 1 ? "white" : "black"] = p;
+    }
+    return rows;
+  }
+  // The last 4 hex characters of a trace id, lower case, behind an ellipsis: "…9e7f". "" when there is no usable id
+  // (a short or non-hex value), so the strip can leave the field out.
+  function traceSuffix(id) {
+    const s = String(id == null ? "" : id).trim().toLowerCase();
+    return /^[0-9a-f]{4,}$/.test(s) ? "…" + s.slice(-4) : "";
+  }
+  // Think time as the slides show it: "3.0 s". "" when unknown.
+  function thinkTime(ms) {
+    return Number.isFinite(ms) && ms >= 0 ? (ms / 1000).toFixed(1) + " s" : "";
+  }
+  // The fields of the "last move" strip, in order: [{k: kind, t: text}]. Input: you (SAN of your latest move or ""),
+  // ai (SAN of the AI's reply or ""), thinking (the AI is working on it), grade (class name or "" while grading),
+  // ms (think time so far / total), trace (full trace id or ""). Fields that do not exist yet are left out, so a
+  // Stockfish game (no model, but still a trace id) and a game before the first move both read sensibly.
+  function stripParts(o) {
+    const out = [];
+    if (o.you) out.push({ k: "you", t: "You: " + o.you });
+    if (o.thinking) out.push({ k: "ai", t: "AI thinking…" });
+    else if (o.ai) out.push({ k: "ai", t: "AI: " + o.ai });
+    if (o.ai && !o.thinking) out.push({ k: "grade", t: o.grade ? String(o.grade).toUpperCase() : "GRADING…", g: o.grade || "" });
+    const tt = thinkTime(o.ms);
+    if (tt && (o.ai || o.thinking)) out.push({ k: "time", t: tt });
+    const ts = traceSuffix(o.trace);
+    if (ts && (o.ai || o.thinking)) out.push({ k: "trace", t: "trace " + ts });
+    return out;
+  }
   if (typeof document === "undefined") { /* loaded by a test, not a page */ }
   else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", chrome); else chrome();
-  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, explainMove, tag, playTab, LINKS, evalShare, evalLabel };
+  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, explainMove, tag, playTab, LINKS, evalShare, evalLabel, pairMoves, traceSuffix, thinkTime, stripParts };
 })();
