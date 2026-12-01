@@ -33,9 +33,12 @@ func (s *Session) gradeHuman(ctx context.Context, before *chess.Position, mv *ch
 		sc.ChessMoveSAN.String(san),
 		sc.ChessMoveUCI.String(uci),
 		sc.ChessPlayerType.String("human"),
-		sc.GambitRunMode.String("human"),
+		sc.GambitRunMode.String(s.runMode()),
 	))
 	defer span.End()
+	if o := s.opponentAttr(); o != "" {
+		span.SetAttributes(sc.GambitOpponent.String(o))
+	}
 	if s.player != "" {
 		span.SetAttributes(sc.GambitPlayerLabel.String(s.player))
 	}

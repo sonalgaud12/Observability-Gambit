@@ -321,7 +321,7 @@ function showConn(msg) { const c = $("#conn"); c.hidden = !msg; c.textContent = 
 function handle(type, d) {
   switch (type) {
     case "game_started":
-      S.model = d.model_label || d.model; $("#modelBadge").textContent = `${d.provider} / ${d.model}`;
+      S.engine = d.opponent === "stockfish"; S.model = d.model_label || d.model; $("#modelBadge").textContent = `${d.provider} / ${d.model}`;
       S.humanColor = d.human_color; S.agentColor = d.agent_color; S.fen = d.start_fen; S.timeoutMS = d.move_timeout_ms;
       $("#color").value = d.human_color;
       break;
@@ -378,7 +378,7 @@ function coachSet(ply, kind, v) {
 
 // What the coach said about a move, and the button that asks it why. A move can be asked about once it has its grade.
 function coachHTML(ply, graded) {
-  if (!live.info || !live.info.coach) return "";
+  if (S.engine || !live.info || !live.info.coach) return "";
   const c = S.coach[ply] || {};
   const say = (m) => m.state === "thinking" ? `<p class="thinking">The coach is thinking…</p>`
     : m.state === "failed" ? `<p class="gradeNote">The coach could not answer this time. You can ask again.</p>`
@@ -566,10 +566,10 @@ function render() {
 
 function resultText() {
   const r = S.over.result, hw = S.humanColor === "white";
-  if (S.over.method === "Resignation") return r === "1-0" === hw ? "The agent resigned" : "You resigned";
+  if (S.over.method === "Resignation") return r === "1-0" === hw ? (S.engine ? "Stockfish resigned" : "The agent resigned") : "You resigned";
   if (r === "1/2-1/2") return "Draw";
   if (r === "*") return S.over.method === "Abandoned" ? "Game abandoned" : "Game stopped";
-  return (r === "1-0") === hw ? "You won" : "The agent won";
+  return (r === "1-0") === hw ? "You won" : (S.engine ? "Stockfish won" : "The agent won");
 }
 
 function renderStatus() {
@@ -578,9 +578,9 @@ function renderStatus() {
   if (S.over) {
     const link = S.saved && S.saved.saved ? ` · <a class="link" href="replay.html?game=${encodeURIComponent(S.id)}">Replay this game with its risk timeline ▸</a>` : (S.saved ? "" : ` <span class="muted">· saving…</span>`);
     const n = Math.ceil(S.over.plies / 2);
-    return say(`<div class="big">${esc(resultText())}</div><div>${esc(METHOD_TEXT[S.over.method] || S.over.method)} after ${n} move${n === 1 ? "" : "s"}${S.saved ? ` · the agent made ${S.saved.blunders} blunder${S.saved.blunders === 1 ? "" : "s"} and ${S.saved.mistakes} mistake${S.saved.mistakes === 1 ? "" : "s"}` : ""}${link}</div>`, "over");
+    return say(`<div class="big">${esc(resultText())}</div><div>${esc(METHOD_TEXT[S.over.method] || S.over.method)} after ${n} move${n === 1 ? "" : "s"}${S.saved ? ` · ${S.engine ? "Stockfish" : "the agent"} made ${S.saved.blunders} blunder${S.saved.blunders === 1 ? "" : "s"} and ${S.saved.mistakes} mistake${S.saved.mistakes === 1 ? "" : "s"}` : ""}${link}</div>`, "over");
   }
-  if (S.thinking) return say(`<div class="big">The agent is thinking…</div><div class="muted">${S.timeoutMS ? `It has ${(S.timeoutMS / 1000).toFixed(0)}s per move; after that a random legal move is played.` : "No time limit is set."}</div>`, "think");
+  if (S.thinking) return say(`<div class="big">${S.engine ? "Stockfish is thinking…" : "The agent is thinking…"}</div><div class="muted">${S.engine ? "Stockfish answers in a moment: no model is called." : S.timeoutMS ? `It has ${(S.timeoutMS / 1000).toFixed(0)}s per move; after that a random legal move is played.` : "No time limit is set."}</div>`, "think");
   if (S.myTurn) return say(`<div class="big">Your move</div><div class="muted">${S.sel ? "Pick a highlighted square." : "Click a piece, then where it goes."}</div>`, "you");
   if (S.sending) return say(`<div class="big">Sending your move…</div>`, "");
   return say(`<div class="big">Waiting…</div>`, "");
@@ -605,7 +605,7 @@ function renderPanel() {
   if (!S.id) { p.innerHTML = `<div class="muted">Play the agent. Every move it makes is a trace: latency, tokens, tool calls and retries, graded by Stockfish.</div>`; return; }
   if (S.thinking) {
     const t = S.thinking;
-    p.innerHTML = `<div class="movehead"><div class="san">Move ${Math.ceil(t.ply / 2)}${t.ply % 2 === 0 ? "…" : "."}</div><span class="who">agent · ${esc(S.model || live.info.model)}</span></div>
+    p.innerHTML = `<div class="movehead"><div class="san">Move ${Math.ceil(t.ply / 2)}${t.ply % 2 === 0 ? "…" : "."}</div><span class="who">${S.engine ? "engine" : "agent"} · ${esc(S.model || live.info.model)}</span></div>
       <div class="clock" id="clock">0.0s</div>
       <div class="bar" id="bar"><i></i></div>
       <div class="chips" id="liveChips"></div>
@@ -621,15 +621,16 @@ function renderPanel() {
   const g = a.grade;
   let h = `<div class="movehead"><div class="san">${a.move_number}${a.color === "black" ? "…" : "."} ${mvHTML(a.san, a.explain)}</div>
     ${g ? `<span class="cls" data-g="${g.class}" style="background:${CLASS_COLOR[g.class]}" title="${esc(gradeTitle(g.class))}">${esc(g.class)}</span>` : `<span class="cls pending">grading…</span>`}
-    <span class="who">agent · ${esc(S.model || live.info.model)}</span><span style="margin-left:auto" id="traceSlot">${traceSlot(ply)}</span></div>`;
+    <span class="who">${S.engine ? "engine" : "agent"} · ${esc(S.model || live.info.model)}</span><span style="margin-left:auto" id="traceSlot">${traceSlot(ply)}</span></div>`;
   if (a.timed_out) h += `<div class="callout bad"><b>Timed out.</b> The agent did not answer within ${(S.timeoutMS / 1000).toFixed(0)}s, so a random legal move was played. The trace is flagged <code>error.type=timeout</code>.</div>`;
   else if (a.fallback) h += `<div class="callout"><b>Fallback move.</b> The agent never produced a legal move, so a random one was played.</div>`;
   if (a.explain) h += `<p class="gradeNote">${esc(a.explain.text)}.</p>`;
   if (g) h += `<p class="gradeNote">${esc(gradeTitle(g.class))}</p>`;
   if (g && ["mistake", "blunder", "inaccuracy"].includes(g.class)) {
-    h += `<p class="muted" style="margin:6px 0 0">${betterMoveHTML(g, "The agent's")}</p>`;
+    h += `<p class="muted" style="margin:6px 0 0">${betterMoveHTML(g, S.engine ? "Stockfish's" : "The agent's")}</p>`;
   }
-  h += `<div class="chips">${chip("latency", (a.latency_ms / 1000).toFixed(2) + "s")}${chip("chat calls", a.chat_calls, a.chat_calls > 1)}
+  if (S.engine) h += `<div class="chips">${chip("think time", (a.latency_ms / 1000).toFixed(2) + "s")}${chip("legal moves", a.legal_move_count)}${chip("model calls", 0)}</div>`;
+  else h += `<div class="chips">${chip("latency", (a.latency_ms / 1000).toFixed(2) + "s")}${chip("chat calls", a.chat_calls, a.chat_calls > 1)}
     ${chip("in tok", a.input_tokens)}${chip("out tok", a.output_tokens)}${a.reasoning_tokens ? chip("reasoning tok", a.reasoning_tokens) : ""}
     ${chip("tool calls", a.tool_calls)}${chip("illegal tries", a.illegal_attempts, a.illegal_attempts > 0)}
     ${a.finish_length ? chip("finish", "length", true) : ""}${a.fallback && !a.timed_out ? chip("fallback", "random move", true) : ""}
@@ -711,7 +712,7 @@ function tick() {
       c.textContent = (el / 1000).toFixed(1) + "s" + (t.timeout ? ` / ${(t.timeout / 1000).toFixed(0)}s` : "");
       const bar = $("#bar");
       if (t.timeout) { bar.firstElementChild.style.width = Math.min(100, 100 * el / t.timeout) + "%"; bar.className = "bar " + (el > .9 * t.timeout ? "crit" : el > .7 * t.timeout ? "warn" : ""); }
-      $("#liveChips").innerHTML = chip("chat calls so far", t.chat_calls, t.chat_calls > 1) + chip("in tok", t.input_tokens) + chip("out tok", t.output_tokens) +
+      $("#liveChips").innerHTML = S.engine ? "" : chip("chat calls so far", t.chat_calls, t.chat_calls > 1) + chip("in tok", t.input_tokens) + chip("out tok", t.output_tokens) +
         chip("tool calls", t.tool_calls) + chip("illegal tries", t.illegal_attempts, t.illegal_attempts > 0);
     }
     // The server enforces the cap; if its answer is overdue, say so instead of freezing.

@@ -105,7 +105,7 @@ Not emitted, on purpose:
 | Event | Severity | Correlated with | Attributes |
 |---|---|---|---|
 | `gen_ai.evaluation.result` | INFO | the (ended) `invoke_agent` span | `gen_ai.evaluation.name=stockfish_move_quality`, `.score.value` = winning-chance drop (0 = best), `.score.label` = best/good/inaccuracy/mistake/blunder, `.explanation`, `gen_ai.response.id` (not on fallback moves), plus `chess.game.id`, `chess.ply`, `chess.fallback` |
-| `chess.move` | INFO | the `chess.move` root span (human games only) | `event.name`, `gambit.player.label`, `gambit.run.mode`, `chess.game.id`, `chess.ply`, `chess.move.san`, `chess.move.class`, `chess.move.latency_ms`; our own event, not a GenAI one, so a log watcher can find a graded move seconds before trace search can |
+| `chess.move` | INFO | the `chess.move` root span (human games only) | `event.name`, `gambit.player.label`, `gambit.run.mode` (`human`, or `human-stockfish`), `gambit.opponent` (`stockfish` only), `chess.game.id`, `chess.ply`, `chess.move.san`, `chess.move.class`, `chess.move.latency_ms`; our own event, not a GenAI one, so a log watcher can find a graded move seconds before trace search can |
 | `gen_ai.client.inference.operation.details` | DEBUG | the chat span | request, response and content attributes, with `gen_ai.conversation.id`. Only when content goes to events (`EVENT_ONLY`, `SPAN_AND_EVENT`) |
 | `gen_ai.client.inference.exception` | WARN | the chat span | `exception.type` (Go type), `exception.message` |
 | `gen_ai.invoke_agent.exception` | WARN | the `invoke_agent` span | same |
@@ -201,4 +201,5 @@ arguments and result as structured values, not JSON strings.
 | "The model answered, but with an invalid action" | `chess.validate_move` spans with `error.type=illegal_move`, `gambit.retry.attempt` | No convention for validating agent output |
 | Fallback / timeout of an agent decision | `chess.fallback`, `gambit.timed_out`, `error.type=fallback_move`/`timeout` | No convention |
 | Run mode, player label, coach kind | `gambit.run.mode`, `gambit.player.label`, `gambit.coach.*` | Application-specific |
+| A Stockfish opponent's move (human vs Stockfish games) | `chess.engine_move` span (`chess.opponent.elo`, `chess.engine.movetime_ms`), `gambit.opponent=stockfish`, `gambit.run.mode=human-stockfish` | Not a GenAI operation: no model is called, so no `gen_ai.*` span, attribute, event or token count |
 | Grafana Cloud keeping prompts | `gambit.prompt.*` copies (Collector) and the details event | Cloud strips `gen_ai.input.messages`/`output.messages` from stored spans by design |

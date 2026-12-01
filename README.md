@@ -332,7 +332,8 @@ Without `--require-login` (a laptop) nothing changes: no login, everything open.
 ## Human mode: play the agent
 
 `gambit serve --live` adds a second page, `/live.html`, where a person plays the
-agent instead of Stockfish. The audience watches the agent think (a clock, chat
+agent instead of Stockfish (or, as an extra choice, plays Stockfish itself: see
+"Playing Stockfish instead of the AI" below). The audience watches the agent think (a clock, chat
 calls, tokens and retries ticking up), sees its move land, then watches
 Stockfish grade it and opens that move's trace. The recorded-game replay is
 untouched, now at `/replay.html` (`/` is a landing page with cards for the tutorial, the
@@ -385,10 +386,77 @@ flags. All are off by default, so on a laptop nothing changes:
 | `--idle-timeout` | End a game whose human has not moved for this long. |
 | `--game-token-budget` | End a game once the agent used this many input+output tokens. The coach has its own allowance of half that, counted apart, so it never ends a game. |
 | `--no-coach` | Turn the coach off. |
+| `--stockfish-opponent` | On by default: also offer Stockfish as an opponent on the start screen (`--stockfish-opponent=false` hides it). See below. |
+| `--stockfish-elo` | Strength of the Stockfish opponent as `UCI_Elo`: default 1400, clamped to 1320-3190. Server config only; a player cannot change it. |
+| `--stockfish-movetime` | Stockfish opponent think time per move in ms: default 100, at most 5000. |
 
 `GET /healthz` answers `ok` (for uptime checks). A reverse proxy that authenticates players can pass
 the name in an `X-Gambit-User` header; it becomes `gambit.player.label` on that game's traces and
 `player` in `games.jsonl`.
+
+### Playing Stockfish instead of the AI
+
+Every AI move is a paid model call. Stockfish is free and already runs on the
+game server (as the grader, and as the opponent in the batch runs), so the start
+screen also offers it as an opponent, next to the AI models: *Play against
+Stockfish (about 1400 Elo)*. The AI opponent stays the default and is what the
+talk uses; this is an extra choice, for example for a game that anyone may
+play in the Grafana Arcade on Grafana Play.
+
+A game against Stockfish:
+
+- **calls no model.** There is no agent, no coach (so no coach comments or "Ask
+  the coach why", which would be model calls), no token and no `gen_ai.*` span,
+  attribute or event. `--game-token-budget` therefore never ends it.
+- **plays at a beginner's strength.** The server starts one Stockfish per game
+  with `UCI_LimitStrength` and `UCI_Elo` from `--stockfish-elo` (1400 by
+  default, like the batch opponent) and `--stockfish-movetime`. The request can
+  only pick Stockfish (`"model":"stockfish"`); it cannot set the strength. The
+  engine process is closed when the game ends. It is a separate process from the
+  grader, which stays at depth 14.
+- **is graded like any other game.** The human's moves get the same grade and
+  "a better move was..." note, the same `chess.human_move` trace and
+  `human_graded` event. Stockfish's own moves are graded too (they are usually
+  best or good, at this strength sometimes not).
+- **is not recorded in the dataset.** Nothing is written to `data/` or offered
+  under Recorded games, so `gambit analyze` and the replay list never see it. The
+  telemetry is the record.
+
+Telemetry for a Stockfish move is still one `chess.move` trace, with an engine
+span where the AI game has `invoke_agent` and `chat`:
+
+```
+chess.move                         root: chess.* context + the label
+├── chess.engine_move              Stockfish's choice (chess.opponent.elo, chess.engine.movetime_ms)
+└── chess.evaluate                 the grade, depth 14
+```
+
+and, to tell the games apart:
+
+- `gambit.opponent=stockfish` on the root span, `chess.engine_move`, the
+  `chess.human_move` trace and the `chess.move` log record. **AI games do not
+  carry this attribute**, and their records are unchanged.
+- `gambit.run.mode=human-stockfish` instead of `human`. An AI game stays
+  `gambit.run.mode=human`, so a query or slide that filters on
+  `gambit.run.mode=human` (the deck's live slides) still sees AI games only.
+  To count all human-played games, match both values.
+- the `chess.move` log record (see below) is written for each graded Stockfish
+  move too, with `gambit.run.mode=human-stockfish` and `gambit.opponent=stockfish`.
+  Its `chess.move.latency_ms` is Stockfish's think time.
+
+In the event log the Stockfish move arrives as `agent_thinking`, `agent_moved`
+and `agent_graded` (with `opponent: "stockfish"` and zeros for tokens and calls),
+so the page shows it in the same panel; `game_started` carries `opponent` (`ai`
+or `stockfish`).
+
+What public play would still need (not done here): a concurrency story (the
+server runs one game at a time: a new game starts over the running one, or is
+refused with `--exclusive`; many players at once would need one grader per game
+or a pool), rate limits that suit a free opponent (the
+per-hour and per-day caps count every game start), a decision on whether the
+Stockfish option should be reachable without a login (it is behind the same
+passcode gate as everything in human mode), and a way for the deck to separate
+Stockfish games' traces if it wants to show them.
 
 ### On stage
 
@@ -444,7 +512,8 @@ spans, same attributes, graded by the same second Stockfish), with these extras:
 
 - `gambit.run.mode=human` and `chess.opponent.type=human` on the root span (the
   mode is also on `invoke_agent`, so it is on the span early). Batch games
-  carry neither.
+  carry neither. (A game against Stockfish uses `gambit.run.mode=human-stockfish`
+  and `gambit.opponent=stockfish` instead; see above.)
 - `data/moves.jsonl` and `data/games.jsonl` rows with `"mode":"human"`, and
   `"timed_out":true` on a move cut off by the timeout. The game id starts with `h`.
 - `gambit analyze --mode engine|human|all` picks which games the analysis uses.
@@ -539,7 +608,7 @@ The page is a thin client over a small API, so a rehearsal can also be scripted:
 
 | | |
 |---|---|
-| `POST /api/live/new` `{"human_color":"white","script":["e4"],"model":"luna-6"}` | start a game (abandons a running one, or 409 with `--exclusive`; 429 with `Retry-After` over the game limits; `model` only with `--models`); returns `{"id"}` |
+| `POST /api/live/new` `{"human_color":"white","script":["e4"],"model":"luna-6"}` | start a game (abandons a running one, or 409 with `--exclusive`; 429 with `Retry-After` over the game limits; `model` only with `--models`, or `"stockfish"` to play Stockfish, 400 if the server does not offer it, 503 if it will not start); returns `{"id"}` |
 | `POST /api/live/move` `{"id","move"}` | the human's move, UCI (`e2e4`, `e7e8q`) or SAN; 422 if illegal, 409 if it is not their turn |
 | `POST /api/live/resign` `{"id"}` | |
 | `POST /api/live/coach` `{"id","ply"}` | "Ask the coach why" on any graded move; the answer is a `coach_comment` event (404 coach off or no such move, 409 not graded yet or coach budget used, 429 busy) |
@@ -633,7 +702,8 @@ are recorded.
 
 ### The `chess.move` log record (human games)
 
-For every graded agent move in a human game (`gambit.run.mode=human`) the game
+For every graded agent move in a human game (`gambit.run.mode=human`, or
+`human-stockfish` for a Stockfish opponent's move) the game
 writes one small log record through the same OTLP logs path as the GenAI
 events, so a watcher (the talk deck's live play slide) can spot a new move in
 Loki within a few seconds. Trace search takes 20 to 30 seconds to find a new
@@ -644,7 +714,8 @@ trace ID to load it by.
   an `event.name` attribute, in case Loki ingestion does not keep the
   `EventName` field. Select on either. (Not yet checked against a real Loki.)
 - Resource: the same `service.name` and resource as the `chess.move` traces.
-- Attributes: `gambit.player.label`, `gambit.run.mode` (`human`),
+- Attributes: `gambit.player.label`, `gambit.run.mode` (`human`, or
+  `human-stockfish`), `gambit.opponent` (`stockfish` only; absent for the AI),
   `chess.game.id`, `chess.ply`, `chess.move.san`, `chess.move.class`
   (`best`, `good`, `inaccuracy`, `mistake` or `blunder`) and
   `chess.move.latency_ms` (how long the agent took to decide).

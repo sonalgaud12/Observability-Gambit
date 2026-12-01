@@ -19,6 +19,10 @@ import (
 // from the stage UI. Every other game leaves Mode empty: agent vs. an engine.
 const ModeHuman = "human"
 
+// ModeHumanStockfish is the gambit.run.mode of a person playing Stockfish
+// instead of the AI agent. Those games are never written to the dataset.
+const ModeHumanStockfish = "human-stockfish"
+
 // MoveRecord is one agent move: features known before the move is played,
 // plus the label computed after.
 type MoveRecord struct {
