@@ -359,7 +359,7 @@ function coachSet(ply, kind, v) {
 
 // What the coach said about a move, and the button that asks it why. A move can be asked about once it has its grade.
 function coachHTML(ply, graded) {
-  if (!live.info || !live.info.coach) return "";
+  if (S.engine || !live.info || !live.info.coach) return "";
   const c = S.coach[ply] || {};
   const say = (m) => m.state === "thinking" ? `<p class="thinking">The coach is thinking…</p>`
     : m.state === "failed" ? `<p class="gradeNote">The coach could not answer this time. You can ask again.</p>`
