@@ -105,6 +105,7 @@ Not emitted, on purpose:
 | Event | Severity | Correlated with | Attributes |
 |---|---|---|---|
 | `gen_ai.evaluation.result` | INFO | the (ended) `invoke_agent` span | `gen_ai.evaluation.name=stockfish_move_quality`, `.score.value` = winning-chance drop (0 = best), `.score.label` = best/good/inaccuracy/mistake/blunder, `.explanation`, `gen_ai.response.id` (not on fallback moves), plus `chess.game.id`, `chess.ply`, `chess.fallback` |
+| `chess.move` | INFO | the `chess.move` root span (human games only) | `event.name`, `gambit.player.label`, `gambit.run.mode`, `chess.game.id`, `chess.ply`, `chess.move.san`, `chess.move.class`, `chess.move.latency_ms`; our own event, not a GenAI one, so a log watcher can find a graded move seconds before trace search can |
 | `gen_ai.client.inference.operation.details` | DEBUG | the chat span | request, response and content attributes, with `gen_ai.conversation.id`. Only when content goes to events (`EVENT_ONLY`, `SPAN_AND_EVENT`) |
 | `gen_ai.client.inference.exception` | WARN | the chat span | `exception.type` (Go type), `exception.message` |
 | `gen_ai.invoke_agent.exception` | WARN | the `invoke_agent` span | same |

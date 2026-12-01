@@ -289,6 +289,7 @@ type pendingMove struct {
 	mv     *chess.Move
 
 	gameID, provider, model, mode string
+	playerLabel                   string // human games: gambit.player.label
 	ply, moveNo, legal            int
 	inCheck                       bool
 	material                      int
@@ -405,7 +406,7 @@ func (p *player) decide(ctx context.Context, g *chess.Game, ag *agent.Agent, pro
 	}
 	pm := &pendingMove{
 		p: p, ctx: ctx, root: root, agent: agentSpan, before: before, after: g.Clone(), mv: mv,
-		gameID: gameID, provider: provider, model: model, mode: o.mode,
+		gameID: gameID, provider: provider, model: model, mode: o.mode, playerLabel: o.player,
 		ply: ply, moveNo: moveNo, legal: len(legal), inCheck: inCheck, material: material,
 		san: san, uci: uci, st: st, latency: latency,
 	}
@@ -444,6 +445,7 @@ func (pm *pendingMove) finish() (dataset.MoveRecord, error) {
 	ev.End()
 	pm.grade = gr
 	pm.emitEvaluation(gr)
+	pm.emitMoveLog(gr)
 
 	pm.root.SetAttributes(
 		sc.ChessMoveSAN.String(pm.san),
@@ -520,6 +522,32 @@ func (pm *pendingMove) emitEvaluation(gr Grade) {
 	}
 	ctx := trace.ContextWithSpanContext(pm.ctx, pm.agent)
 	pm.p.genai.Event(ctx, sc.EventEvaluationResult, otellog.SeverityInfo, attrs...)
+}
+
+// emitMoveLog writes the small chess.move log record that lets a watcher spot
+// a graded human-game move within seconds, without waiting for trace search to
+// index the trace. It takes its trace and span IDs from the open chess.move
+// root span, so the record carries the trace ID to load the waterfall by.
+// Nothing large or personal goes in it: no prompt, reasoning or FEN.
+func (pm *pendingMove) emitMoveLog(gr Grade) {
+	if pm.mode != dataset.ModeHuman {
+		return
+	}
+	attrs := []attribute.KeyValue{
+		// The OTel EventName is set too; the attribute is the belt-and-braces
+		// form for a Loki that does not keep EventName.
+		sc.EventName.String(sc.EventChessMove),
+		sc.ChessGameID.String(pm.gameID),
+		sc.GambitRunMode.String(pm.mode),
+		sc.ChessPly.Int(pm.ply),
+		sc.ChessMoveSAN.String(pm.san),
+		sc.ChessMoveClass.String(gr.Class),
+		sc.ChessMoveLatencyMS.Float64(float64(pm.latency.Microseconds()) / 1000),
+	}
+	if pm.playerLabel != "" {
+		attrs = append(attrs, sc.GambitPlayerLabel.String(pm.playerLabel))
+	}
+	pm.p.genai.Event(pm.ctx, sc.EventChessMove, otellog.SeverityInfo, attrs...)
 }
 
 func (p *player) opponentMove(ctx context.Context, g *chess.Game) error {

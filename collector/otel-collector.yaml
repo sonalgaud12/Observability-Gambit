@@ -28,7 +28,9 @@ processors:
 
   batch:
     send_batch_size: 1024
-    timeout: 2s
+    # Short, so a human-game move's trace and chess.move log record reach
+    # the backend within about a second of the batcher in the game server.
+    timeout: 200ms
 
 connectors:
   spanmetrics:

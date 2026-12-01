@@ -72,7 +72,7 @@ func Setup(ctx context.Context, extra ...attribute.KeyValue) (func(context.Conte
 		// Sample everything at the source; sampling decisions belong in the
 		// Collector (tail_sampling), where the blunder label is known.
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
-		sdktrace.WithBatcher(exp, sdktrace.WithBatchTimeout(2*time.Second)),
+		sdktrace.WithBatcher(exp, sdktrace.WithBatchTimeout(500*time.Millisecond)),
 	)
 	otel.SetTracerProvider(tp)
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
@@ -99,7 +99,7 @@ func Setup(ctx context.Context, extra ...attribute.KeyValue) (func(context.Conte
 		}
 		lp := sdklog.NewLoggerProvider(
 			sdklog.WithResource(res),
-			sdklog.WithProcessor(sdklog.NewBatchProcessor(lexp)),
+			sdklog.WithProcessor(sdklog.NewBatchProcessor(lexp, sdklog.WithExportInterval(time.Second))),
 		)
 		logglobal.SetLoggerProvider(lp)
 		shutdowns = append(shutdowns, lp.Shutdown)
