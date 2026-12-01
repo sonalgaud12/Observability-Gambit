@@ -16,7 +16,7 @@ import (
 
 // Human-mode API. A game is a session; the UI follows its event log.
 //
-//	POST /api/live/new      {human_color?, script?, model?}  start a game (409 if the server is exclusive and one is running; 429 over the game limits)
+//	POST /api/live/new      {human_color?, script?, model?}  start a game ("model":"stockfish" plays Stockfish instead of an AI model, when the server offers it) (409 if the server is exclusive and one is running; 429 over the game limits)
 //	POST /api/live/move     {id, move}               play the human's move (UCI "e2e4"/"e7e8q" or SAN)
 //	POST /api/live/resign   {id}
 //	POST /api/live/coach    {id, ply}                "Ask the coach why" on any move; the answer is a coach_comment event (404 off/unknown move, 409 not graded yet or budget used, 429 busy)
@@ -113,6 +113,9 @@ func (s *server) liveNew(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 		fail(w, http.StatusTooManyRequests, err.Error())
+		return
+	case errors.Is(err, game.ErrEngineUnavailable):
+		fail(w, http.StatusServiceUnavailable, err.Error())
 		return
 	case err != nil:
 		fail(w, http.StatusBadRequest, err.Error())

@@ -84,6 +84,9 @@ const (
 const (
 	OpChat        = "chat"
 	OpInvokeAgent = "invoke_agent"
+	// OpEngineMove is the span of a Stockfish opponent's move. It is not a
+	// GenAI operation: nothing about it carries gen_ai.* attributes.
+	OpEngineMove  = "chess.engine_move"
 	OpExecuteTool = "execute_tool"
 )
 
@@ -145,6 +148,11 @@ const (
 	// "human" when a person played the other side from the stage UI, so
 	// queries and dashboards can include or exclude those games.
 	GambitRunMode = attribute.Key("gambit.run.mode")
+	// Who the human is playing when it is not the AI agent: "stockfish".
+	// Absent in AI games, whose records are unchanged. A Stockfish game also
+	// has its own gambit.run.mode ("human-stockfish"), so queries on
+	// gambit.run.mode=human stay AI-only.
+	GambitOpponent = attribute.Key("gambit.opponent")
 	// Set when the per-move deadline cut the agent off and a random legal
 	// move was played in its place (live games only).
 	GambitTimedOut = attribute.Key("gambit.timed_out")
@@ -209,4 +217,6 @@ const (
 	ChessMoveLatencyMS = attribute.Key("chess.move.latency_ms")
 	ChessBestMove      = attribute.Key("chess.eval.best_move")
 	ChessEngineDepth   = attribute.Key("chess.eval.depth")
+	// The opponent engine's think time per move (Stockfish games).
+	ChessEngineMoveTimeMS = attribute.Key("chess.engine.movetime_ms")
 )

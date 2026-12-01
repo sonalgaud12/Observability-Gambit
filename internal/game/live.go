@@ -61,6 +61,17 @@ type LiveConfig struct {
 	IdleTimeout     time.Duration
 	GameTokenBudget int
 
+	// StockfishOpponent adds Stockfish to the opponents a player may pick
+	// (StockfishModelID), next to the AI models. A Stockfish game calls no model: no
+	// agent, no coach, no tokens. Its strength comes from the embedded
+	// Config's OpponentElo (default 1400, clamped to 1320-3190) and
+	// OpponentMoveMS (default 100ms, at most 5s): server config only, never a
+	// per-request setting.
+	StockfishOpponent bool
+	// NewEngineOpponent starts the per-game Stockfish; nil starts the one at
+	// Config.StockfishPath. For tests and rehearsal without an engine.
+	NewEngineOpponent func(elo, moveMS int) (Opponent, error)
+
 	// NoCoach turns the chess coach off (coach.go). On by default: after each
 	// of the human's moves a model call, on the game's model and inside its
 	// token budget, comments on the move, and any move can be explained on request.
@@ -82,7 +93,13 @@ type ModelInfo struct {
 	Label    string `json:"label"`
 	Model    string `json:"model"`
 	Provider string `json:"provider"`
+	// Engine is true for the Stockfish option: no model is called.
+	Engine bool `json:"engine,omitempty"`
 }
+
+// StockfishModelID is the StartOptions.Model value that picks Stockfish as the
+// opponent. It is reserved: no ModelChoice may use it.
+const StockfishModelID = "stockfish"
 
 // LiveInfo is the static description of a live setup, for the UI.
 type LiveInfo struct {
@@ -118,6 +135,10 @@ var (
 	ErrRateLimited = errors.New("game limit reached")
 	// ErrUnknownModel: the model is not on the allow-list.
 	ErrUnknownModel = errors.New("unknown model")
+	// ErrNoEngineOpponent: Stockfish was picked, but the server does not offer it.
+	ErrNoEngineOpponent = errors.New("stockfish opponent is not offered")
+	// ErrEngineUnavailable: Stockfish was picked, but it would not start.
+	ErrEngineUnavailable = errors.New("stockfish could not be started")
 )
 
 // RateLimitError is the error behind ErrRateLimited; RetryAfter is how long
@@ -180,10 +201,14 @@ func NewLive(cfg LiveConfig) (*Live, error) {
 	if len(choices) == 0 {
 		choices = []ModelChoice{{ID: "default", Label: cfg.Agent.Model, Agent: cfg.Agent, NewClient: cfg.NewClient}}
 	}
+	cfg.OpponentElo, cfg.OpponentMoveMS = ClampStockfishStrength(cfg.OpponentElo, cfg.OpponentMoveMS)
 	l := &Live{cfg: cfg, byID: map[string]int{}, sessions: map[string]*Session{}, now: time.Now}
 	for _, c := range choices {
 		if c.ID == "" || c.NewClient == nil {
 			return nil, errors.New("live: a model choice needs an ID and NewClient")
+		}
+		if c.ID == StockfishModelID {
+			return nil, fmt.Errorf("live: model ID %q is reserved for the Stockfish opponent", c.ID)
 		}
 		if _, dup := l.byID[c.ID]; dup {
 			return nil, fmt.Errorf("live: model %q listed twice", c.ID)
@@ -217,7 +242,32 @@ func (l *Live) Info() LiveInfo {
 	for _, m := range l.models {
 		info.Models = append(info.Models, ModelInfo{ID: m.ID, Label: m.Label, Model: m.Agent.Model, Provider: m.provider})
 	}
+	if l.cfg.StockfishOpponent {
+		sf := l.stockfishEntry()
+		info.Models = append(info.Models, ModelInfo{ID: sf.ID, Label: sf.Label, Model: sf.Agent.Model, Provider: sf.provider, Engine: true})
+	}
 	return info
+}
+
+// stockfishEntry describes the Stockfish option like a model, for the UI and
+// the session's records. It has no NewClient: nothing is ever called.
+func (l *Live) stockfishEntry() modelEntry {
+	return modelEntry{
+		ModelChoice: ModelChoice{
+			ID:    StockfishModelID,
+			Label: fmt.Sprintf("Stockfish (about %d Elo)", l.cfg.OpponentElo),
+			Agent: agent.Config{Model: fmt.Sprintf("stockfish-%d", l.cfg.OpponentElo)},
+		},
+		provider: "stockfish",
+	}
+}
+
+// newEngineOpponent starts the Stockfish for one game.
+func (l *Live) newEngineOpponent() (Opponent, error) {
+	if l.cfg.NewEngineOpponent != nil {
+		return l.cfg.NewEngineOpponent(l.cfg.OpponentElo, l.cfg.OpponentMoveMS)
+	}
+	return newEngineOpponent(l.cfg.StockfishPath, l.cfg.OpponentElo, l.cfg.OpponentMoveMS)
 }
 
 // Healthy reports whether the engines are up (for /healthz).
@@ -301,11 +351,20 @@ func (l *Live) Start(o StartOptions) (*Session, error) {
 	if modelID == "" {
 		modelID = l.cfg.DefaultModel
 	}
-	mi, ok := l.byID[modelID]
-	if !ok {
-		return nil, fmt.Errorf("%w %q", ErrUnknownModel, o.Model)
+	var model modelEntry
+	vsEngine := modelID == StockfishModelID
+	if vsEngine {
+		if !l.cfg.StockfishOpponent {
+			return nil, ErrNoEngineOpponent
+		}
+		model = l.stockfishEntry()
+	} else {
+		mi, ok := l.byID[modelID]
+		if !ok {
+			return nil, fmt.Errorf("%w %q", ErrUnknownModel, o.Model)
+		}
+		model = l.models[mi]
 	}
-	model := l.models[mi]
 
 	l.mu.Lock()
 	prev := l.cur
@@ -332,6 +391,17 @@ func (l *Live) Start(o StartOptions) (*Session, error) {
 	if err := l.p.grader.NewGame(); err != nil {
 		return nil, err
 	}
+	var opp Opponent
+	if vsEngine {
+		var err error
+		if opp, err = l.newEngineOpponent(); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrEngineUnavailable, err)
+		}
+		if err := opp.NewGame(); err != nil {
+			opp.Close()
+			return nil, fmt.Errorf("%w: %v", ErrEngineUnavailable, err)
+		}
+	}
 
 	l.mu.Lock()
 	l.seq++
@@ -346,6 +416,7 @@ func (l *Live) Start(o StartOptions) (*Session, error) {
 		humanColor: humanColor,
 		human:      NewHumanOpponent(),
 		model:      model,
+		engine:     opp,
 		player:     o.Player,
 		script:     script,
 		started:    started,
@@ -356,7 +427,9 @@ func (l *Live) Start(o StartOptions) (*Session, error) {
 	if humanColor == chess.Black {
 		s.agentColor = chess.White
 	}
-	s.coach = l.newCoachState(model, l.cfg.Seed+int64(seq)*104729+1)
+	if opp == nil { // a Stockfish game has no model, so no coach
+		s.coach = l.newCoachState(model, l.cfg.Seed+int64(seq)*104729+1)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 
@@ -374,8 +447,9 @@ func (l *Live) Start(o StartOptions) (*Session, error) {
 		"id": s.ID, "human_color": colorName(humanColor), "agent_color": colorName(s.agentColor),
 		"model": model.Agent.Model, "model_id": model.ID, "model_label": model.Label,
 		"provider": model.provider, "mock": model.provider == "mock", "player": o.Player,
+		"opponent": s.opponentKind(), "engine": opp != nil,
 		"start_fen":       chess.NewGame().Position().String(),
-		"move_timeout_ms": l.cfg.MoveTimeout.Milliseconds(),
+		"move_timeout_ms": s.moveTimeoutMS(),
 		"idle_timeout_ms": l.cfg.IdleTimeout.Milliseconds(),
 		"token_budget":    l.cfg.GameTokenBudget,
 		"script":          script,
@@ -407,6 +481,7 @@ type Session struct {
 	agentColor chess.Color
 	human      *HumanOpponent
 	model      modelEntry
+	engine     Opponent // Stockfish, when it plays instead of the AI agent; nil otherwise
 	player     string
 	script     []string
 	started    time.Time
@@ -425,6 +500,43 @@ type Session struct {
 	tokensUsed    int // the agent's model tokens: the only ones that end a game
 	coachTokens   int // the coach's settled tokens, against its own allowance
 	coachReserved int // worst-case tokens set aside for coach calls in flight
+}
+
+// opponentKind is "stockfish" when Stockfish plays the other side, else "ai".
+func (s *Session) opponentKind() string {
+	if s.engine != nil {
+		return "stockfish"
+	}
+	return "ai"
+}
+
+// runMode is the gambit.run.mode of the session's traces. A game against the
+// AI agent is "human", as it always was; one against Stockfish has its own
+// value so the AI-only views (the deck's live slides among them) never
+// include it.
+func (s *Session) runMode() string {
+	if s.engine != nil {
+		return dataset.ModeHumanStockfish
+	}
+	return dataset.ModeHuman
+}
+
+// opponentAttr is the gambit.opponent value to record: "stockfish", or "" for
+// an AI game, whose records stay as they were.
+func (s *Session) opponentAttr() string {
+	if s.engine != nil {
+		return "stockfish"
+	}
+	return ""
+}
+
+// moveTimeoutMS is the cap the UI draws its clock against: the agent's move
+// cap, or 0 (no clock) for Stockfish, which answers in a fraction of a second.
+func (s *Session) moveTimeoutMS() int64 {
+	if s.engine != nil {
+		return 0
+	}
+	return s.live.cfg.MoveTimeout.Milliseconds()
 }
 
 // Submit plays the human's move. It is rejected, and the game keeps waiting,
@@ -500,13 +612,23 @@ func (s *Session) run(ctx context.Context, seq int) {
 	cfg := l.cfg
 
 	seed := cfg.Seed + int64(seq)*104729
-	var brain llm.Brain
-	if p.brain != nil {
-		brain = engineBrain{p.brain}
+	// A Stockfish game has no model: no client, no agent. The engine is closed
+	// with the game.
+	var (
+		ag       *agent.Agent
+		provider = s.model.provider
+	)
+	if s.engine != nil {
+		defer s.engine.Close()
+	} else {
+		var brain llm.Brain
+		if p.brain != nil {
+			brain = engineBrain{p.brain}
+		}
+		client := s.model.NewClient(seed, brain)
+		ag = agent.New(s.model.Agent, client, seed)
+		provider = client.Provider()
 	}
-	client := s.model.NewClient(seed, brain)
-	ag := agent.New(s.model.Agent, client, seed)
-	provider := client.Provider()
 	modelName := s.model.Agent.Model
 
 	g := chess.NewGame()
@@ -536,19 +658,12 @@ func (s *Session) run(ctx context.Context, seq int) {
 				break
 			}
 			ply := len(g.Moves()) + 1
-			ag.OnProgress = func(st agent.Stats) {
-				s.emit("agent_progress", map[string]any{
-					"ply": ply, "chat_calls": st.ChatCalls, "tool_calls": st.ToolCalls,
-					"input_tokens": st.InputTokens, "output_tokens": st.OutputTokens,
-					"illegal_attempts": st.IllegalAttempts,
-				})
-			}
-			pm, err := p.decide(ctx, g, ag, provider, s.ID, moveOpts{
-				mode: dataset.ModeHuman, timeout: cfg.MoveTimeout, model: modelName, player: s.player,
+			opts := moveOpts{
+				mode: s.runMode(), timeout: cfg.MoveTimeout, model: modelName, player: s.player, opponent: s.opponentAttr(),
 				started: func(traceID string) {
 					s.emit("agent_thinking", map[string]any{
 						"ply": ply, "trace_id": traceID,
-						"started_ms": time.Now().UnixMilli(), "timeout_ms": cfg.MoveTimeout.Milliseconds(),
+						"started_ms": time.Now().UnixMilli(), "timeout_ms": s.moveTimeoutMS(),
 					})
 				},
 				decided: func(d decision) {
@@ -564,12 +679,32 @@ func (s *Session) run(ctx context.Context, seq int) {
 						"reasoning_tokens": st.ReasoningTokens, "illegal_attempts": st.IllegalAttempts,
 						"finish_length": st.FinishLength, "fallback": st.Fallback, "timed_out": st.TimedOut,
 						"legal_move_count": d.LegalMoves, "reasoning": truncate(st.Reasoning, 4000),
+						"opponent": s.opponentKind(),
 					})
 				},
-			})
+			}
+			var (
+				pm  *pendingMove
+				err error
+			)
+			if s.engine != nil {
+				pm, err = p.decideEngine(ctx, g, s.engine, s.ID, opts)
+			} else {
+				ag.OnProgress = func(st agent.Stats) {
+					s.emit("agent_progress", map[string]any{
+						"ply": ply, "chat_calls": st.ChatCalls, "tool_calls": st.ToolCalls,
+						"input_tokens": st.InputTokens, "output_tokens": st.OutputTokens,
+						"illegal_attempts": st.IllegalAttempts,
+					})
+				}
+				pm, err = p.decide(ctx, g, ag, provider, s.ID, opts)
+			}
 			if err != nil {
 				if ctx.Err() == nil {
 					failure = fmt.Errorf("agent move: %w", err)
+					if s.engine != nil {
+						failure = fmt.Errorf("stockfish move: %w", err)
+					}
 				}
 				break
 			}
@@ -715,7 +850,9 @@ func (s *Session) run(ctx context.Context, seq int) {
 	}
 	res.Blunders, res.Mistakes = tally(moves)
 	saved := false
-	if cfg.Writer != nil && len(moves) > 0 {
+	// A Stockfish game is left out of the dataset: its moves are not a model's,
+	// and the analysis must never count them.
+	if cfg.Writer != nil && len(moves) > 0 && s.engine == nil {
 		if err := cfg.Writer.WriteGame(res, moves); err != nil {
 			log.Printf("live %s: saving game: %v", s.ID, err)
 			s.notice("warn", "Could not save the game to the dataset: "+err.Error())

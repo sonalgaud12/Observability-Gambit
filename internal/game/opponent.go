@@ -29,6 +29,7 @@ type Opponent interface {
 type engineOpponent struct {
 	eng    *engine.Engine
 	moveMS int
+	elo    int // 0: full strength
 }
 
 func (o *engineOpponent) Kind() string   { return "stockfish" }

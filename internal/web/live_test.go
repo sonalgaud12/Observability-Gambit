@@ -603,3 +603,66 @@ func TestCoachOffOverHTTP(t *testing.T) {
 		t.Errorf("coach off: %d, want 404", code)
 	}
 }
+
+// pickFirst is a stand-in Stockfish: the first legal move.
+type pickFirst struct{}
+
+func (pickFirst) Kind() string   { return "stockfish" }
+func (pickFirst) NewGame() error { return nil }
+func (pickFirst) Close()         {}
+func (pickFirst) Move(_ context.Context, g *chess.Game) (*chess.Move, error) {
+	return g.Position().ValidMoves()[0], nil
+}
+
+// The Stockfish opponent is chosen like a model, over the same API, and the
+// game it starts has no coach and writes nothing to the dataset.
+func TestStockfishGameOverHTTP(t *testing.T) {
+	s := newLiveServerWith(t, func(c *game.LiveConfig) {
+		c.StockfishOpponent = true
+		c.NewEngineOpponent = func(elo, ms int) (game.Opponent, error) { return pickFirst{}, nil }
+	})
+	var cfg struct {
+		Live struct {
+			Info struct {
+				Models []struct {
+					ID     string `json:"id"`
+					Engine bool   `json:"engine"`
+				} `json:"models"`
+			} `json:"info"`
+		} `json:"live"`
+	}
+	s.get(t, "/api/config", &cfg)
+	if m := cfg.Live.Info.Models; len(m) != 2 || m[1].ID != "stockfish" || !m[1].Engine || m[0].Engine {
+		t.Errorf("models = %+v, want the AI model then stockfish", m)
+	}
+
+	code, out := s.post(t, "/api/live/new", map[string]any{"human_color": "white", "model": "stockfish"}, nil)
+	if code != 200 {
+		t.Fatalf("new: %d %v", code, out)
+	}
+	id := out["id"].(string)
+	s.waitEvent(t, id, "game_started", func(d map[string]any) bool { return d["opponent"] == "stockfish" })
+	s.waitEvent(t, id, "human_turn", atPly(1))
+	if code, out := s.post(t, "/api/live/move", map[string]any{"id": id, "move": "e4"}, nil); code != 200 {
+		t.Fatalf("move: %d %v", code, out)
+	}
+	moved := s.waitEvent(t, id, "agent_moved", nil)
+	if moved.Data["input_tokens"] != float64(0) || moved.Data["opponent"] != "stockfish" {
+		t.Errorf("agent_moved = %v", moved.Data)
+	}
+	s.waitEvent(t, id, "agent_graded", nil)
+	if code, _ := s.post(t, "/api/live/coach", map[string]any{"id": id, "ply": 1}, nil); code != 404 {
+		t.Errorf("coach on a Stockfish game: %d, want 404", code)
+	}
+	s.post(t, "/api/live/resign", map[string]any{"id": id}, nil)
+	s.waitEvent(t, id, "game_saved", func(d map[string]any) bool { return d["saved"] == false })
+	if games, _ := dataset.LoadGames(s.dir); len(games) != 0 {
+		t.Errorf("dataset has %d games", len(games))
+	}
+
+	// Not offered unless the server turns it on.
+	plain := newLiveServer(t)
+	if code, _ := plain.post(t, "/api/live/new", map[string]any{"model": "stockfish"}, nil); code != 400 {
+		t.Errorf("stockfish on a server without it: %d, want 400", code)
+	}
+}

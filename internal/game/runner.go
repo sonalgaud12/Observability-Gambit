@@ -134,17 +134,12 @@ func newPlayer(cfg Config, worker int) (*player, error) {
 	}
 	switch cfg.Opponent {
 	case "stockfish":
-		opts := map[string]string{"Threads": "1", "Hash": "16"}
-		if cfg.OpponentElo > 0 {
-			opts["UCI_LimitStrength"] = "true"
-			opts["UCI_Elo"] = strconv.Itoa(cfg.OpponentElo)
-		}
-		o, err := engine.Start(cfg.StockfishPath, opts)
+		o, err := newEngineOpponent(cfg.StockfishPath, cfg.OpponentElo, cfg.OpponentMoveMS)
 		if err != nil {
 			p.close()
 			return nil, err
 		}
-		p.opponent = &engineOpponent{eng: o, moveMS: cfg.OpponentMoveMS}
+		p.opponent = o
 	default:
 		p.opponent = &randomOpponent{rng: rand.New(rand.NewSource(cfg.Seed + int64(worker)*7919))}
 	}
@@ -257,12 +252,15 @@ func (p *player) agentMove(ctx context.Context, g *chess.Game, ag *agent.Agent, 
 
 // moveOpts tunes one agent move. The zero value is a plain batch move.
 type moveOpts struct {
-	mode    string        // "" for engine games, dataset.ModeHuman for human games
-	model   string        // overrides the config's model name (live games with a model choice)
-	player  string        // human games: label of who is playing (gambit.player.label)
-	timeout time.Duration // hard cap on the decision; 0 = none
-	started func(traceID string)
-	decided func(d decision)
+	mode   string // "" for engine games, dataset.ModeHuman for human games
+	model  string // overrides the config's model name (live games with a model choice)
+	player string // human games: label of who is playing (gambit.player.label)
+	// opponent is "stockfish" when the move is Stockfish's instead of the AI
+	// agent's (see decideEngine). It is "" for the agent.
+	opponent string
+	timeout  time.Duration // hard cap on the decision; 0 = none
+	started  func(traceID string)
+	decided  func(d decision)
 }
 
 // decision is what a live session learns the moment the agent has chosen,
@@ -290,6 +288,7 @@ type pendingMove struct {
 
 	gameID, provider, model, mode string
 	playerLabel                   string // human games: gambit.player.label
+	opponent                      string // "stockfish" for an engine move, "" for the agent
 	ply, moveNo, legal            int
 	inCheck                       bool
 	material                      int
@@ -332,7 +331,7 @@ func (p *player) decide(ctx context.Context, g *chess.Game, ag *agent.Agent, pro
 	if o.mode != "" {
 		root.SetAttributes(sc.GambitRunMode.String(o.mode))
 	}
-	if o.mode == dataset.ModeHuman {
+	if humanMode(o.mode) {
 		root.SetAttributes(sc.ChessOpponentType.String("human"))
 	}
 	if o.player != "" {
@@ -420,6 +419,150 @@ func (p *player) decide(ctx context.Context, g *chess.Game, ag *agent.Agent, pro
 	return pm, nil
 }
 
+// humanMode reports whether a person is playing the other side: against the
+// AI agent (dataset.ModeHuman) or against Stockfish (dataset.ModeHumanStockfish).
+func humanMode(mode string) bool {
+	return mode == dataset.ModeHuman || mode == dataset.ModeHumanStockfish
+}
+
+// Stockfish opponent strength, for human games. UCI_Elo cannot go below 1320
+// or above 3190; the default matches the AI opponent's setting in batch runs.
+const (
+	MinStockfishElo     = 1320
+	MaxStockfishElo     = 3190
+	DefaultStockfishElo = 1400
+	// DefaultStockfishMoveMS is the think time per move; MaxStockfishMoveMS caps
+	// what a config may ask for, so one game cannot hold the engine for long.
+	DefaultStockfishMoveMS = 100
+	MaxStockfishMoveMS     = 5000
+)
+
+// ClampStockfishStrength returns elo and think time within the supported
+// range; 0 (or less) means the default. A human game never plays at full
+// strength: this mode is for beginners.
+func ClampStockfishStrength(elo, moveMS int) (int, int) {
+	switch {
+	case elo <= 0:
+		elo = DefaultStockfishElo
+	case elo < MinStockfishElo:
+		elo = MinStockfishElo
+	case elo > MaxStockfishElo:
+		elo = MaxStockfishElo
+	}
+	switch {
+	case moveMS <= 0:
+		moveMS = DefaultStockfishMoveMS
+	case moveMS > MaxStockfishMoveMS:
+		moveMS = MaxStockfishMoveMS
+	}
+	return elo, moveMS
+}
+
+// newEngineOpponent starts a Stockfish limited to elo (when elo > 0).
+func newEngineOpponent(path string, elo, moveMS int) (*engineOpponent, error) {
+	opts := map[string]string{"Threads": "1", "Hash": "16"}
+	if elo > 0 {
+		opts["UCI_LimitStrength"] = "true"
+		opts["UCI_Elo"] = strconv.Itoa(elo)
+	}
+	e, err := engine.Start(path, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &engineOpponent{eng: e, moveMS: moveMS, elo: elo}, nil
+}
+
+// engineMoveTimeout bounds one Stockfish move, whatever the think time asks.
+const engineMoveTimeout = 15 * time.Second
+
+// decideEngine is decide for a game against Stockfish: the opponent plays the
+// agent's side, so there is no model, no invoke_agent or chat span, no token
+// and no gen_ai.* attribute. The trace is still a chess.move root (so it is
+// graded and found like any other move) holding a chess.engine_move span for
+// the engine's choice; finish adds the chess.evaluate sibling.
+func (p *player) decideEngine(ctx context.Context, g *chess.Game, opp Opponent, gameID string, o moveOpts) (*pendingMove, error) {
+	before := g.Position()
+	ply := len(g.Moves()) + 1
+	moveNo := (ply + 1) / 2
+	legal := before.ValidMoves()
+	inCheck := lastMoveChecks(g)
+	material := materialBalance(before, before.Turn())
+
+	ctx, root := p.tracer.Start(ctx, "chess.move", trace.WithAttributes(
+		sc.ChessGameID.String(gameID),
+		sc.ChessPly.Int(ply),
+		sc.ChessMoveNumber.Int(moveNo),
+		sc.ChessColor.String(colorName(before.Turn())),
+		sc.ChessFEN.String(before.String()),
+		sc.ChessLegalMoveCount.Int(len(legal)),
+		sc.ChessInCheck.Bool(inCheck),
+		sc.ChessMaterialBalance.Int(material),
+		sc.GambitOpponent.String(o.opponent),
+		sc.ChessOpponentType.String("human"),
+	))
+	if o.mode != "" {
+		root.SetAttributes(sc.GambitRunMode.String(o.mode))
+	}
+	if o.player != "" {
+		root.SetAttributes(sc.GambitPlayerLabel.String(o.player))
+	}
+	if o.started != nil {
+		o.started(root.SpanContext().TraceID().String())
+	}
+
+	ectx, span := p.tracer.Start(ctx, sc.OpEngineMove, trace.WithAttributes(
+		sc.GambitOpponent.String(o.opponent),
+		sc.ChessGameID.String(gameID),
+		sc.ChessPly.Int(ply),
+	))
+	if eo, ok := opp.(*engineOpponent); ok {
+		span.SetAttributes(sc.ChessOpponentElo.Int(eo.elo), sc.ChessEngineMoveTimeMS.Int(eo.moveMS))
+	}
+	if o.mode != "" {
+		span.SetAttributes(sc.GambitRunMode.String(o.mode))
+	}
+	if o.player != "" {
+		span.SetAttributes(sc.GambitPlayerLabel.String(o.player))
+	}
+	mctx, cancel := context.WithTimeout(ectx, engineMoveTimeout)
+	defer cancel()
+	start := time.Now()
+	mv, err := opp.Move(mctx, g)
+	latency := time.Since(start)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.End()
+		root.RecordError(err)
+		root.SetStatus(codes.Error, err.Error())
+		root.End()
+		return nil, err
+	}
+	san := chess.AlgebraicNotation{}.Encode(before, mv)
+	uci := chess.UCINotation{}.Encode(before, mv)
+	span.SetAttributes(sc.ChessMoveSAN.String(san), sc.ChessMoveUCI.String(uci))
+	span.End()
+
+	if err := g.Move(mv); err != nil {
+		root.End()
+		return nil, fmt.Errorf("apply %s: %w", san, err)
+	}
+	pm := &pendingMove{
+		p: p, ctx: ctx, root: root, before: before, after: g.Clone(), mv: mv,
+		gameID: gameID, provider: "stockfish", model: "stockfish", mode: o.mode, playerLabel: o.player, opponent: o.opponent,
+		ply: ply, moveNo: moveNo, legal: len(legal), inCheck: inCheck, material: material,
+		san: san, uci: uci, latency: latency,
+	}
+	if o.decided != nil {
+		o.decided(decision{
+			Ply: ply, MoveNumber: moveNo, LegalMoves: len(legal), Color: colorName(before.Turn()),
+			SAN: san, UCI: uci, FENAfter: pm.after.Position().String(), Explain: Describe(before, mv),
+			TraceID: root.SpanContext().TraceID().String(), Latency: latency,
+		})
+	}
+	return pm, nil
+}
+
 // finish grades the move, completes the root span, and returns the dataset row.
 func (pm *pendingMove) finish() (dataset.MoveRecord, error) {
 	p, st, before := pm.p, pm.st, pm.before
@@ -450,8 +593,6 @@ func (pm *pendingMove) finish() (dataset.MoveRecord, error) {
 	pm.root.SetAttributes(
 		sc.ChessMoveSAN.String(pm.san),
 		sc.ChessMoveUCI.String(pm.uci),
-		sc.ChessIllegalAttempts.Int(st.IllegalAttempts),
-		sc.ChessFallback.Bool(st.Fallback),
 		sc.ChessEvalBeforeCP.Int(gr.EvalBeforeCP),
 		sc.ChessEvalAfterCP.Int(gr.EvalAfterCP),
 		sc.ChessCPLoss.Int(gr.CPLoss),
@@ -459,6 +600,10 @@ func (pm *pendingMove) finish() (dataset.MoveRecord, error) {
 		sc.ChessMoveClass.String(gr.Class),
 		sc.ChessBestMove.String(gr.BestMove),
 	)
+	if pm.opponent == "" {
+		// Agent-only facts: a Stockfish move has no retries and no fallback.
+		pm.root.SetAttributes(sc.ChessIllegalAttempts.Int(st.IllegalAttempts), sc.ChessFallback.Bool(st.Fallback))
+	}
 	if st.TimedOut {
 		pm.root.SetAttributes(sc.GambitTimedOut.Bool(true))
 	}
@@ -530,7 +675,7 @@ func (pm *pendingMove) emitEvaluation(gr Grade) {
 // root span, so the record carries the trace ID to load the waterfall by.
 // Nothing large or personal goes in it: no prompt, reasoning or FEN.
 func (pm *pendingMove) emitMoveLog(gr Grade) {
-	if pm.mode != dataset.ModeHuman {
+	if !humanMode(pm.mode) {
 		return
 	}
 	attrs := []attribute.KeyValue{
@@ -546,6 +691,9 @@ func (pm *pendingMove) emitMoveLog(gr Grade) {
 	}
 	if pm.playerLabel != "" {
 		attrs = append(attrs, sc.GambitPlayerLabel.String(pm.playerLabel))
+	}
+	if pm.opponent != "" {
+		attrs = append(attrs, sc.GambitOpponent.String(pm.opponent))
 	}
 	pm.p.genai.Event(pm.ctx, sc.EventChessMove, otellog.SeverityInfo, attrs...)
 }

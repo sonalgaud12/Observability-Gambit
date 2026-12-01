@@ -415,6 +415,9 @@ func serve(args []string) error {
 	perDay := fs.Int("max-games-per-day", 0, "live: games that may start per rolling 24 hours (0 = no limit)")
 	idle := fs.Duration("idle-timeout", 0, "live: end a game whose human has not moved for this long (0 = never)")
 	tokenBudget := fs.Int("game-token-budget", 0, "live: end a game once the agent has used this many input+output tokens (0 = no limit)")
+	stockfishOpp := fs.Bool("stockfish-opponent", true, "live: also offer Stockfish as an opponent on the start screen. It is free: no model call, token or gen_ai span, and no coach")
+	stockfishElo := fs.Int("stockfish-elo", game.DefaultStockfishElo, "live: strength of the Stockfish opponent, UCI_Elo ("+fmt.Sprint(game.MinStockfishElo)+"-"+fmt.Sprint(game.MaxStockfishElo)+"; clamped). Server-wide: a player cannot change it")
+	stockfishMS := fs.Int("stockfish-movetime", game.DefaultStockfishMoveMS, "live: Stockfish opponent think time per move, ms (at most "+fmt.Sprint(game.MaxStockfishMoveMS)+")")
 	noCoach := fs.Bool("no-coach", false, "live: turn the chess coach off (by default a model call comments on each of the human's moves, and any move can be explained on request; it uses the game's model and has its own token allowance of half --game-token-budget)")
 	fs.Parse(args)
 	m.finish(fs)
@@ -456,8 +459,10 @@ func serve(args []string) error {
 	}
 	defer w.Close()
 
+	gcfg := m.gameConfig(w)
+	gcfg.OpponentElo, gcfg.OpponentMoveMS = *stockfishElo, *stockfishMS
 	lv, err := game.NewLive(game.LiveConfig{
-		Config:      m.gameConfig(w),
+		Config: gcfg, StockfishOpponent: *stockfishOpp,
 		MoveTimeout: moveTimeout,
 		Script:      strings.FieldsFunc(*script, func(r rune) bool { return r == ',' || r == ' ' }),
 		Models:      choices, DefaultModel: *defaultModel,
@@ -481,6 +486,10 @@ func serve(args []string) error {
 			log.Printf("  model option %s: %s/%s", mi.ID, mi.Provider, mi.Model)
 		}
 		log.Printf("  default model option: %s", info.DefaultModel)
+	}
+	if *stockfishOpp {
+		elo, ms := game.ClampStockfishStrength(*stockfishElo, *stockfishMS)
+		log.Printf("  stockfish opponent: UCI_Elo %d, %dms per move (no model calls)", elo, ms)
 	}
 	if *exclusive || *perHour > 0 || *perDay > 0 || *idle > 0 || *tokenBudget > 0 {
 		log.Printf("limits: exclusive=%t, per hour %d, per day %d, idle timeout %s, token budget %d (0 = off)",
