@@ -210,3 +210,40 @@ func TestPagesBundledAndGlyphFree(t *testing.T) {
 		}
 	}
 }
+
+// The evaluation bar: centipawns map through the win-chance curve (so small edges move the bar a
+// little), mates fill it, and the label reads +1.2 / -0.8 / M3 / -M2.
+func TestEvalBarMapping(t *testing.T) {
+	srv := replayOnly(t)
+	var got struct {
+		Share  map[string]float64 `json:"share"`
+		Labels map[string]string  `json:"labels"`
+	}
+	runOG(t, srv.URL, `const share = {}, labels = {};
+for (const [k, cp, m] of [["even",0,0],["p50",50,0],["p300",300,0],["p2000",2000,0],["m50",-50,0],["mate3",9997,3],["matedIn2",-9998,-2],["mated",-10000,0]]) share[k] = OG.evalShare(cp, m);
+share.none = OG.evalShare(null, 0);
+for (const [k, cp, m] of [["start",0,0],["p12",120,0],["m08",-80,0],["tiny",3,0],["M3",9997,3],["negM2",-9998,-2],["won",10000,0],["lost",-10000,0]]) labels[k] = OG.evalLabel(cp, m);
+return { share, labels };`, &got)
+	s := got.Share
+	if s["even"] != 0.5 || s["none"] != 0.5 {
+		t.Errorf("even/none share = %v/%v, want 0.5", s["even"], s["none"])
+	}
+	if !(s["p50"] > 0.5 && s["p50"] < 0.6) {
+		t.Errorf("+0.5 share = %v, want a small move above 0.5", s["p50"])
+	}
+	if !(s["p300"] > 0.7 && s["p300"] < 0.95) || s["p2000"] > 0.99 {
+		t.Errorf("+3 share = %v, +20 share = %v: the curve should saturate gently", s["p300"], s["p2000"])
+	}
+	if d := s["p50"] + s["m50"] - 1; d > 1e-9 || d < -1e-9 {
+		t.Errorf("the curve is not symmetric: %v + %v", s["p50"], s["m50"])
+	}
+	if s["mate3"] != 1 || s["matedIn2"] != 0 || s["mated"] != 0 {
+		t.Errorf("mates should fill the bar: %v", s)
+	}
+	want := map[string]string{"start": "0.0", "p12": "+1.2", "m08": "-0.8", "tiny": "0.0", "M3": "M3", "negM2": "-M2", "won": "1-0", "lost": "0-1"}
+	for k, w := range want {
+		if got.Labels[k] != w {
+			t.Errorf("label %s = %q, want %q", k, got.Labels[k], w)
+		}
+	}
+}

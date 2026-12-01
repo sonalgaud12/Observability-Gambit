@@ -598,6 +598,7 @@ func (s *Session) run(ctx context.Context, seq int) {
 					"eval_before_cp": rec.EvalBeforeCP, "eval_after_cp": rec.EvalAfterCP,
 					"win_pct_lost": WinPercentLost(pm.grade),
 				}
+				ev["eval_white_cp"], ev["eval_white_mate"] = WhiteEval(rec.Ply, rec.EvalAfterCP)
 				if note, ok := Coach(pm.before, pm.mv, pm.grade, false); ok {
 					ev["coach"] = note
 				}

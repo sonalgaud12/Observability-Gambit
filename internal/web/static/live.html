@@ -36,6 +36,18 @@
   main { display: grid; grid-template-columns: min(560px, 100%) minmax(0, 1fr); gap: 24px; padding: 20px 24px; }
   @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
 
+  .boardrow { display: flex; gap: 8px; align-items: stretch; }
+  .boardrow #board { flex: 1 1 auto; min-width: 0; width: auto; }
+  /* Evaluation bar: White's share fills from White's side of the board. */
+  #evalbar { position: relative; flex: 0 0 22px; border-radius: 4px; overflow: hidden; background: #2b2f36; border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  #evalbar .ev-w { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #e6edf3; transition: height .6s ease; }
+  #evalbar.flipped .ev-w { bottom: auto; top: 0; }
+  #evalbar .ev-mid { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: #f0883e99; }
+  #evalbar .ev-n { position: absolute; left: 0; right: 0; text-align: center; font-size: 10px; font-weight: 700; line-height: 1; padding: 3px 0; }
+  #evalbar .ev-n.at-white-end { bottom: 0; color: #1b1f24; } #evalbar .ev-n.at-black-end { top: 0; color: #e6edf3; }
+  #evalbar.flipped .ev-n.at-white-end { bottom: auto; top: 0; } #evalbar.flipped .ev-n.at-black-end { top: auto; bottom: 0; }
+  @media (prefers-reduced-motion: reduce) { #evalbar .ev-w { transition: none; } }
+  @media (max-width: 600px) { #evalbar { flex-basis: 12px; } #evalbar .ev-n { display: none; } }
   #board { position: relative; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(8, minmax(0, 1fr)); aspect-ratio: 1; width: 100%; container-type: inline-size; border-radius: 6px; overflow: hidden; box-shadow: 0 6px 30px #0008; }
   .sq { position: relative; display: flex; align-items: center; justify-content: center; font-size: 9.5cqw; user-select: none; }
   .sq.l { background: var(--light-sq); } .sq.d { background: var(--dark-sq); }
@@ -155,7 +167,12 @@
 
 <main>
   <div>
-    <div id="board" aria-label="Chess board" class="locked"><div id="promo" hidden></div></div>
+    <div class="boardrow">
+      <div id="board" aria-label="Chess board" class="locked"><div id="promo" hidden></div></div>
+      <div id="evalbar" role="img" aria-label="Stockfish evaluation: equal" title="Stockfish evaluation, from White's point of view">
+        <div class="ev-w"></div><div class="ev-mid"></div><div class="ev-n at-white-end">0.0</div>
+      </div>
+    </div>
     <div id="tip" class="tip" aria-live="polite"></div>
     <div class="pkey" aria-label="What the pieces are called">
       <span><b><img src="pieces/wK.svg" alt="" width="26" height="26"></b>King</span><span><b><img src="pieces/wQ.svg" alt="" width="26" height="26"></b>Queen</span><span><b><img src="pieces/wR.svg" alt="" width="26" height="26"></b>Rook</span><span><b><img src="pieces/wB.svg" alt="" width="26" height="26"></b>Bishop</span><span><b><img src="pieces/wN.svg" alt="" width="26" height="26"></b>Knight</span><span><b><img src="pieces/wP.svg" alt="" width="26" height="26"></b>Pawn</span>
@@ -225,7 +242,7 @@ let es = null;
 function fresh() {
   return { id: null, humanColor: "white", agentColor: "black", fen: START, legal: {}, myTurn: false, sel: null, last: null,
            plies: [], agent: {}, moveStart: {}, human: {}, graded: {}, coach: {}, coachPly: null, coachPicked: null, hover: null, pin: null, thinking: null, follow: true, picked: null, hint: null, scripted: "",
-           over: null, saved: null, error: null, timeoutMS: 0, sending: false };
+           over: null, saved: null, error: null, timeoutMS: 0, sending: false, eval: null };
 }
 
 async function init() {
@@ -321,6 +338,7 @@ function handle(type, d) {
       break;
     case "human_graded":
       if (S.human[d.ply]) S.human[d.ply].grade = d.failed ? { failed: true } : d;
+      noteEval(d);
       break;
     case "agent_thinking":
       S.moveStart[d.ply] = d.started_ms;
@@ -337,6 +355,7 @@ function handle(type, d) {
     case "agent_graded":
       if (S.agent[d.ply]) S.agent[d.ply].grade = d;
       S.graded[d.ply] = Date.now();
+      noteEval(d);
       break;
     case "coach_thinking": coachSet(d.ply, d.kind, { state: "thinking" }); break;
     case "coach_comment": coachSet(d.ply, d.kind, { state: "done", text: d.text }); break;
@@ -385,6 +404,26 @@ document.addEventListener("click", e => {
   const b = e.target.closest && e.target.closest("button.ask");
   if (b && S.id) askCoach(+b.dataset.ply);
 });
+
+// ---------- evaluation bar ----------
+
+// The grade events carry White's evaluation after the move. Grades can arrive out of order (the
+// human's is graded in the background), so the bar follows the latest ply that has one.
+function noteEval(d) {
+  if (d.failed || d.eval_white_cp == null) return;
+  if (!S.eval || d.ply >= S.eval.ply) S.eval = { ply: d.ply, cp: d.eval_white_cp, mate: d.eval_white_mate || 0 };
+}
+function renderEvalBar() {
+  const bar = $("#evalbar"), e = S.eval || { cp: 0, mate: 0 };
+  const share = OG.evalShare(e.cp, e.mate), label = OG.evalLabel(e.cp, e.mate);
+  bar.classList.toggle("flipped", flip());
+  bar.querySelector(".ev-w").style.height = (share * 100).toFixed(1) + "%";
+  const n = bar.querySelector(".ev-n");
+  n.textContent = label;
+  n.className = "ev-n " + (share >= 0.5 ? "at-white-end" : "at-black-end");
+  const who = share > 0.52 ? "White is ahead" : share < 0.48 ? "Black is ahead" : "equal";
+  bar.setAttribute("aria-label", `Stockfish evaluation: ${label}, ${who}`);
+}
 
 // ---------- board ----------
 
@@ -518,7 +557,7 @@ function render() {
   // The pieces of the page that carry moves are rebuilt on every event: re-read what the pointer is over.
   const under = document.querySelectorAll("[data-from]:hover");
   S.hover = under.length ? moveOf(under[under.length - 1]) : null;
-  renderStatus(); renderPanel(); renderMoves(); renderCoach(); renderBoard();
+  renderStatus(); renderPanel(); renderMoves(); renderCoach(); renderBoard(); renderEvalBar();
   $("#resign").disabled = !S.id || !!S.over || !!S.error;
   const sc = $("#scripted");
   sc.disabled = !(S.myTurn && S.scripted && !S.sending);

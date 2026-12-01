@@ -177,6 +177,14 @@ func TestLiveHumanGame(t *testing.T) {
 	if graded.data["class"] != ClassGood {
 		t.Errorf("class = %v", graded.data["class"])
 	}
+	// The evaluation bar's input: White's evaluation after ply 2 (a Black move).
+	wantCP, _ := WhiteEval(2, int(graded.data["eval_after_cp"].(float64)))
+	if got, ok := graded.data["eval_white_cp"].(float64); !ok || int(got) != wantCP {
+		t.Errorf("agent_graded eval_white_cp = %v, want %d", graded.data["eval_white_cp"], wantCP)
+	}
+	if _, ok := graded.data["eval_white_mate"]; !ok {
+		t.Errorf("agent_graded has no eval_white_mate: %v", graded.data)
+	}
 	turn2 := waitFor(t, s, moved.ID, "human_turn", nil)
 	if turn2.data["ply"].(float64) != 3 {
 		t.Errorf("second human turn is ply %v, want 3", turn2.data["ply"])
