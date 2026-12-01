@@ -505,7 +505,7 @@ in plain words, in addition to the grade and the rule-based reason above.
 
 ### Trace links and the Collector
 
-The Collector batches spans (2s) before Tempo gets them, so a trace is not there the
+The Collector batches spans (200 ms) before Tempo gets them, and Tempo takes longer to index them for search, so a trace is not there the
 instant the move lands. The link therefore appears `--trace-delay` (5s) after the grade,
 with a countdown. These things keep it honest:
 
