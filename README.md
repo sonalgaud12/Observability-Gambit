@@ -491,12 +491,20 @@ Stockfish games' traces if it wants to show them.
    hex characters, lower case; it is left out if the game has no trace ID, and while the AI
    thinks the strip shows its clock). The AI's move is also shaded violet on the board (both
    squares) until it moves again. Click any move in the list to bring its panel and trace back.
-   **Split screen.** At about half a screen wide (700-1100 px) the page switches to a compact
-   layout by itself: the board is sized to the window height, the list sits beside it in a fixed-height
-   box, and the long text (piece key, grade legend, tutorial blurbs, the model's reasoning) folds away.
-   `live.html?compact=1` forces it at any width, `?compact=0` turns it off. The helpers behind the list
-   and the strip (`OG.pairMoves`, `OG.traceSuffix`, `OG.thinkTime`, `OG.stripParts`) are tested in
-   `internal/web/jstest/live.test.mjs`, which `go test ./internal/web` runs.
+   **Split screen: the full-board layout.** At about half a screen wide (800-1100 px) the page switches to a layout
+   where the board takes the whole window width, held to the window height so it is never cut off, and nothing sits
+   beside it. The evaluation bar becomes a thin bar along the top (White on the left, Black on the right, the score at
+   the end of the leading side). The last-move strip floats over the bottom of the board, one line and
+   semi-transparent; it fades out while the pointer is over it, so the squares under it stay playable. The AI's move
+   gets an arrow on top of its two shaded squares, until you answer. The state line ("Your move"), the controls (New
+   game, Resign, colour, scripted opening), the move list, the coach and the telemetry panel live in a drawer that
+   slides in from the right: the **Moves** button in the top bar or the <kbd>M</kbd> key opens and closes it, and
+   <kbd>Esc</kbd> closes it. The promotion picker stays on the board and the coach's "Ask the coach why" button works in
+   the drawer. The long text (piece key, grade legend, tutorial blurbs, the model's reasoning) folds away.
+   `live.html?compact=1` forces the layout at any width, `?compact=0` turns it off; below 800 px or above 1100 px the
+   page keeps its stacked or side-by-side layout. The helpers behind the list, the strip and this layout
+   (`OG.pairMoves`, `OG.traceSuffix`, `OG.thinkTime`, `OG.stripParts`, `OG.compactMode`, `OG.arrowShape`, `OG.nearRect`)
+   are tested in `internal/web/jstest/live.test.mjs`, which `go test ./internal/web` runs.
 6. When the game ends the status box links to its replay, with the risk timeline.
 
 ### What happens when things go wrong

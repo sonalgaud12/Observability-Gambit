@@ -58,3 +58,52 @@ test("stripParts: no trace id (or no move) leaves the field out", () => {
 test("stripParts: the AI opened (the person plays Black)", () => {
   assert.equal(text({ ai: "e4", grade: "best", ms: 900, trace: "00ff" }), "AI: e4 · BEST · 0.9 s · trace …00ff");
 });
+
+test("compactMode: ?compact wins, otherwise about half a screen (800-1100 px)", () => {
+  assert.equal(OG.compactMode("1", 400), true);
+  assert.equal(OG.compactMode("1", 1920), true);
+  assert.equal(OG.compactMode("0", 960), false);
+  for (const w of [800, 960, 1100]) assert.equal(OG.compactMode(null, w), true, String(w));
+  for (const w of [390, 699, 799, 1101, 1440, 1920]) assert.equal(OG.compactMode(null, w), false, String(w));
+  assert.equal(OG.compactMode("", 960), true);
+  assert.equal(OG.compactMode("yes", 1920), false);
+});
+
+const pts = (s) => s.points.split(" ").map(p => p.split(",").map(Number));
+
+test("arrowShape: e2e4 points up the e-file from White's side, tip inside e4", () => {
+  const a = OG.arrowShape("e2e4", false);
+  assert.equal(pts(a).length, 7);
+  assert.deepEqual(a.start.map(n => +n.toFixed(2)), [4.5, 6.28]);   // e2 is file 4, row 6 from the top; the shaft starts a little way toward e4
+  assert.ok(a.tip[0] === 4.5 && a.tip[1] > 4.5 && a.tip[1] < 5, "tip sits just inside e4, short of its centre");
+  for (const [x, y] of pts(a)) { assert.ok(x > 4 && x < 5); assert.ok(y > 4.4 && y < 6.6); }
+});
+
+test("arrowShape: a flipped board mirrors it through the centre", () => {
+  const a = OG.arrowShape("g8f6", false), b = OG.arrowShape("g8f6", true);
+  assert.deepEqual(pts(b).map(([x, y]) => [+(8 - x).toFixed(3), +(8 - y).toFixed(3)]), pts(a).map(([x, y]) => [+x.toFixed(3), +y.toFixed(3)]));
+});
+
+test("arrowShape: sideways and diagonal moves, promotions and castling keep their squares", () => {
+  const rook = OG.arrowShape("a1h1", false);
+  assert.ok(rook.tip[0] > 7 && rook.tip[0] < 7.5 && Math.abs(rook.tip[1] - 7.5) < 1e-9);
+  const promo = OG.arrowShape("a7a8q", false);
+  assert.ok(promo.tip[1] > 0.5 && promo.tip[1] < 1.1 && Math.abs(promo.tip[0] - 0.5) < 1e-9);
+  const castle = OG.arrowShape("e8g8", false);
+  assert.ok(castle.tip[0] > 6 && castle.tip[0] < 6.5);
+  const diag = OG.arrowShape("c1h6", false);
+  assert.ok(diag.tip[0] > 7 && diag.tip[1] > 2.5 && diag.tip[1] < 3);
+});
+
+test("arrowShape: no arrow without a move", () => {
+  for (const v of [null, undefined, "", "e2", "zz99zz", "e2e2"]) assert.equal(OG.arrowShape(v, false), null, String(v));
+});
+
+test("nearRect: the strip fades when the pointer is on or just beside it", () => {
+  const r = { left: 100, right: 300, top: 500, bottom: 540 };
+  assert.equal(OG.nearRect(200, 520, r, 10), true);
+  assert.equal(OG.nearRect(95, 520, r, 10), true);
+  assert.equal(OG.nearRect(80, 520, r, 10), false);
+  assert.equal(OG.nearRect(200, 480, r, 10), false);
+  assert.equal(OG.nearRect(200, 520, null, 10), false);
+});

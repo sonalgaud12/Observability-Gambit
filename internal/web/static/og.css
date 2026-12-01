@@ -219,35 +219,76 @@ table.results caption { text-align: left; color: var(--muted); padding: 6px 0; f
 .side details.legend { margin-top: 14px; }
 .side { display: flex; flex-direction: column; max-width: 860px; }
 
-/* Split screen: about half a screen wide (or ?compact=1). The board is sized by the window height so it never
-   scrolls out of view, the move list gets a fixed-height box beside it, and the long explanations fold away. */
-html.compact { --bs: max(300px, min(calc(100vh - 250px), calc(100vw - 400px))); }
+/* Full board, for about half a screen (800-1100 px wide, or ?compact=1). The board takes the whole window width, held
+   to the window height so it is never cut off. Nothing sits beside it: the evaluation bar is a thin flat bar on top,
+   the last-move strip floats over the bottom edge, and the state line, controls, move list and coach live in a drawer
+   that slides in from the right (button, M key; Esc closes). The AI's move gets an arrow on top of its shaded squares. */
+html.compact { --hh: 42px; --evh: 20px; --bs: max(240px, min(100vw, calc(100vh - var(--hh) - var(--evh)))); }
+html.compact, html.compact body { height: 100vh; overflow: hidden; }
 html.compact body { font-size: 15px; line-height: 1.4; }
-html.compact header { padding: 8px 14px; gap: 6px 12px; }
-html.compact h1 { font-size: 16px; } html.compact h1 span { display: none; }
-html.compact nav.tabs a { padding: 3px 8px; font-size: 12px; }
-html.compact main { grid-template-columns: var(--bs) minmax(0, 1fr); gap: 14px; padding: 12px 14px; align-items: start; }
-html.compact .stage { position: sticky; top: 8px; }
+html.compact header { height: var(--hh); padding: 0 10px; gap: 8px; flex-wrap: nowrap; overflow: hidden; }
+html.compact h1, html.compact footer.site { display: none; }
+html.compact nav.tabs { flex-wrap: nowrap; flex: none; }
+html.compact nav.tabs { gap: 0; }
+html.compact nav.tabs a { padding: 3px 5px; font-size: 10.5px; letter-spacing: .02em; white-space: nowrap; }
+html.compact #modelBadge { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+html.compact #mockBadge { flex: none; white-space: nowrap; font-size: 10px; letter-spacing: .04em; padding: 1px 6px; }
+html.compact #hstatus { display: block; flex: none; font: 800 15px var(--mono); white-space: nowrap; color: var(--muted); }
+html.compact #hstatus[data-s=you] { color: var(--accent); } html.compact #hstatus[data-s=think] { color: var(--mistake); }
+html.compact #hstatus[data-s=over] { color: var(--best); } html.compact #hstatus[data-s=bad] { color: var(--blunder); }
+html.compact #drawerBtn { display: block; flex: none; padding: 5px 10px; font: 700 13px var(--mono); white-space: nowrap; }
+html.compact #drawerBtn kbd { margin-left: 4px; }
+html.compact #conn { padding: 4px 12px; font-size: 13px; position: absolute; left: 0; right: 0; top: var(--hh); z-index: 25; }
+
+html.compact main { display: block; padding: 0; }
+html.compact .stage { position: relative; width: var(--bs); margin: 0 auto; }
+html.compact .boardrow { flex-direction: column; gap: 0; }
+html.compact .boardrow #board { flex: none; width: var(--bs); border-radius: 0; box-shadow: none; }
 html.compact .pkey, html.compact details.legend, html.compact .fold, html.compact .gradeNote, html.compact .reasoning,
-html.compact .tip, html.compact footer.site, html.compact #status .muted { display: none; }
-html.compact .laststrip { margin-top: 8px; padding: 6px 10px; font-size: 14px; min-height: 0; }
-html.compact .status { margin-top: 8px; padding: 6px 12px; min-height: 0; }
-html.compact .status .big { font-size: 17px; }
+html.compact .tip, html.compact #status .muted { display: none; }
+
+/* evaluation: a flat bar above the board, White's share filling from the left, the score at the end of the leading side */
+html.compact #evalbar { order: -1; flex: 0 0 var(--evh); height: var(--evh); width: 100%; border-radius: 0; border-width: 0 0 1px; }
+html.compact #evalbar .ev-w, html.compact #evalbar.flipped .ev-w { top: 0; bottom: 0; left: 0; right: auto; height: auto; width: var(--share, 50%); transition: width .6s ease; }
+html.compact #evalbar .ev-mid { top: 0; bottom: 0; left: 50%; right: auto; width: 1px; height: auto; }
+html.compact #evalbar .ev-n, html.compact #evalbar.flipped .ev-n { top: 0; bottom: 0; width: auto; padding: 0 8px; display: flex; align-items: center; font: 800 13px var(--mono); }
+html.compact #evalbar .ev-n.at-white-end, html.compact #evalbar.flipped .ev-n.at-white-end { left: 0; right: auto; }
+html.compact #evalbar .ev-n.at-black-end, html.compact #evalbar.flipped .ev-n.at-black-end { right: 0; left: auto; }
+@media (prefers-reduced-motion: reduce) { html.compact #evalbar .ev-w { transition: none; } }
+
+/* the last move, floating over the bottom of the board: one line, see-through, and out of the way of the pointer */
+html.compact .laststrip { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 8; margin: 0; min-height: 0; max-width: calc(100% - 20px);
+  flex-wrap: nowrap; white-space: nowrap; overflow: hidden; padding: 6px 14px; font-size: clamp(14px, calc(var(--bs) / 38), 22px);
+  background: #060a0fb8; border-color: #243444cc; pointer-events: none; transition: opacity .15s; }
+html.compact .laststrip.dim { opacity: .1; }
+html.compact.drawer-open .laststrip { visibility: hidden; }   /* the drawer shows the same fields and covers the strip's half of the board */
+html.compact .laststrip .sp.grade { font-size: .82em; }
+
+/* the AI's move: an arrow from where it started to where it landed */
+html.compact #arrow:not([hidden]) { display: block; position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
+html.compact #arrow polygon { fill: #d6a2ffe6; stroke: #1c0b2b; stroke-width: .035; stroke-linejoin: round; filter: drop-shadow(0 0 .05px #000); }
+html.compact .sq.ai-from { box-shadow: inset 0 0 0 4px #d6a2ffcc; }
+html.compact .sq.ai-to { box-shadow: inset 0 0 0 5px #d6a2ff; }
+html.compact .coord { font-size: clamp(11px, calc(var(--bs) / 60), 16px); }
+
+/* the drawer: state line and controls, the move list, the coach, the telemetry panel */
+html.compact .side { position: fixed; top: var(--hh); right: 0; bottom: 0; z-index: 30; width: min(480px, 94vw); max-width: none; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 16px;
+  background: linear-gradient(#0d141c, #080d13); border-left: 2px solid var(--accent); box-shadow: -18px 0 40px #000b;
+  transform: translateX(104%); visibility: hidden; transition: transform .22s ease, visibility 0s .22s; }
+html.compact.drawer-open .side { transform: none; visibility: visible; transition: transform .22s ease, visibility 0s; }
+@media (prefers-reduced-motion: reduce) { html.compact .side, html.compact.drawer-open .side { transition: none; } }
+html.compact #ctl { margin-bottom: 12px; }
+html.compact .status { margin-top: 0; padding: 8px 12px; min-height: 0; }
+html.compact .status .big { font-size: 18px; }
 html.compact .controls { margin-top: 8px; gap: 6px; }
-html.compact .controls button, html.compact .controls select, html.compact .controls input[type=text] { padding: 4px 8px; font-size: 13px; }
+html.compact .controls button, html.compact .controls select, html.compact .controls input[type=text] { padding: 5px 9px; font-size: 13px; }
 html.compact .controls input[type=text] { width: 9em; }
-html.compact .side .moves { --listh: calc(var(--bs) - 30px); }
-html.compact .side .panel { padding: 10px 12px; }
-html.compact .side .panel .san { font-size: 24px; } html.compact .side .panel .clock { font-size: 30px; }
+html.compact .side .moves { --listh: min(36vh, 22rem); }
+html.compact .mcell button { font-size: 18px; }
+html.compact .side .panel { padding: 12px; }
+html.compact .side .panel .san { font-size: 26px; } html.compact .side .panel .clock { font-size: 32px; }
 html.compact .side .panel .chips { margin: 6px 0; }
-html.compact .coach { padding: 8px 12px; }
-html.compact .coach .what { font-size: 18px; }
-@media (max-width: 699px) {
-  /* phone width, or compact forced on a narrow window: one column, the list in a fixed-height box under the board */
-  html.compact { --bs: 100%; }
-  html.compact main { grid-template-columns: minmax(0, 1fr); padding: 10px; }
-  html.compact .stage { position: static; }
-  html.compact .side .moves { --listh: 15rem; }
-  .side .moves { --listh: 16rem; }
-  .laststrip { font-size: 14px; }
-}
+html.compact .coach { padding: 10px 12px; }
+html.compact .coach .what { font-size: 19px; }
+html.compact #promo { gap: 4vw; }
+@media (max-width: 699px) { .side .moves { --listh: 16rem; } .laststrip { font-size: 14px; } }

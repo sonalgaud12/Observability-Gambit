@@ -40,13 +40,15 @@
   .boardrow #board { flex: 1 1 auto; min-width: 0; width: auto; }
   /* Evaluation bar: White's share fills from White's side of the board. */
   #evalbar { position: relative; flex: 0 0 22px; border-radius: 4px; overflow: hidden; background: #2b2f36; border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-  #evalbar .ev-w { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #e6edf3; transition: height .6s ease; }
+  #evalbar .ev-w { position: absolute; left: 0; right: 0; bottom: 0; height: var(--share, 50%); background: #e6edf3; transition: height .6s ease; }
   #evalbar.flipped .ev-w { bottom: auto; top: 0; }
   #evalbar .ev-mid { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: #f0883e99; }
   #evalbar .ev-n { position: absolute; left: 0; right: 0; text-align: center; font-size: 10px; font-weight: 700; line-height: 1; padding: 3px 0; }
   #evalbar .ev-n.at-white-end { bottom: 0; color: #1b1f24; } #evalbar .ev-n.at-black-end { top: 0; color: #e6edf3; }
   #evalbar.flipped .ev-n.at-white-end { bottom: auto; top: 0; } #evalbar.flipped .ev-n.at-black-end { top: auto; bottom: 0; }
   @media (prefers-reduced-motion: reduce) { #evalbar .ev-w { transition: none; } }
+  #hstatus, #drawerBtn { display: none; }
+  #arrow { display: none; }
   @media (max-width: 600px) { #evalbar { flex-basis: 12px; } #evalbar .ev-n { display: none; } }
   #board { position: relative; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(8, minmax(0, 1fr)); aspect-ratio: 1; width: 100%; container-type: inline-size; border-radius: 6px; overflow: hidden; box-shadow: 0 6px 30px #0008; }
   .sq { position: relative; display: flex; align-items: center; justify-content: center; font-size: 9.5cqw; user-select: none; }
@@ -149,10 +151,10 @@
 <link rel="stylesheet" href="og.css">
 <script src="og.js"></script>
 <script>
-// Split-screen mode: ?compact=1 forces it, ?compact=0 forbids it; otherwise it follows the window (about half a screen wide).
+// Full-board mode: ?compact=1 forces it, ?compact=0 forbids it; otherwise it follows the window (about half a screen wide).
 (function () {
   const q = new URLSearchParams(location.search).get("compact");
-  const apply = () => document.documentElement.classList.toggle("compact", q === "1" || (q !== "0" && innerWidth >= 700 && innerWidth <= 1100));
+  const apply = () => document.documentElement.classList.toggle("compact", OG.compactMode(q, innerWidth));
   apply(); addEventListener("resize", apply);
 })();
 </script>
@@ -170,13 +172,15 @@
   </nav>
   <span id="modelBadge" class="muted spacer"></span>
   <span id="mockBadge" class="badge mock" hidden>Mock model · not a result</span>
+  <span id="hstatus" role="status"></span>
+  <button id="drawerBtn" type="button" aria-controls="side" aria-expanded="false" title="Show or hide the moves and the coach (M)"></button>
 </header>
 <div id="conn" role="alert" hidden></div>
 
 <main>
   <div class="stage">
     <div class="boardrow">
-      <div id="board" aria-label="Chess board" class="locked"><div id="promo" hidden></div></div>
+      <div id="board" aria-label="Chess board" class="locked"><div id="promo" hidden></div><svg id="arrow" viewBox="0 0 8 8" aria-hidden="true"><polygon points=""/></svg></div>
       <div id="evalbar" role="img" aria-label="Stockfish evaluation: equal" title="Stockfish evaluation, from White's point of view">
         <div class="ev-w"></div><div class="ev-mid"></div><div class="ev-n at-white-end">0.0</div>
       </div>
@@ -186,6 +190,7 @@
     <div class="pkey" aria-label="What the pieces are called">
       <span><b><img src="pieces/wK.svg" alt="" width="26" height="26"></b>King</span><span><b><img src="pieces/wQ.svg" alt="" width="26" height="26"></b>Queen</span><span><b><img src="pieces/wR.svg" alt="" width="26" height="26"></b>Rook</span><span><b><img src="pieces/wB.svg" alt="" width="26" height="26"></b>Bishop</span><span><b><img src="pieces/wN.svg" alt="" width="26" height="26"></b>Knight</span><span><b><img src="pieces/wP.svg" alt="" width="26" height="26"></b>Pawn</span>
     </div>
+    <div id="ctl">
     <div id="status" class="status" role="status" aria-live="polite"></div>
     <div class="controls">
       <select id="color" aria-label="Your colour"><option value="white">Play white</option><option value="black">Play black</option></select>
@@ -198,9 +203,10 @@
       <label class="muted">Scripted opening <input type="text" id="script" placeholder="e4 Nf3 Bc4" aria-label="Scripted opening moves"></label>
       <span class="muted fold" style="font-size:13px"><kbd>space</kbd> plays the next scripted move · <kbd>esc</kbd> deselects</span>
     </div>
+    </div>
   </div>
 
-  <div class="side">
+  <div class="side" id="side">
     <section class="movebox" aria-label="Moves">
       <div class="movebox-head"><span>Moves</span><span class="muted" id="movecount"></span></div>
       <div class="moves" id="moves"></div>
@@ -429,7 +435,7 @@ function renderEvalBar() {
   const bar = $("#evalbar"), e = S.eval || { cp: 0, mate: 0 };
   const share = OG.evalShare(e.cp, e.mate), label = OG.evalLabel(e.cp, e.mate);
   bar.classList.toggle("flipped", flip());
-  bar.querySelector(".ev-w").style.height = (share * 100).toFixed(1) + "%";
+  bar.querySelector(".ev-w").style.setProperty("--share", (share * 100).toFixed(1) + "%");   // the height of the upright bar, the width of the flat one
   const n = bar.querySelector(".ev-n");
   n.textContent = label;
   n.className = "ev-n " + (share >= 0.5 ? "at-white-end" : "at-black-end");
@@ -444,7 +450,7 @@ const flip = () => S.humanColor === "black";
 const isMine = (c) => c !== "." && (c === c.toUpperCase()) === (S.humanColor === "white");
 
 function renderBoard() {
-  const board = $("#board"), promo = $("#promo");
+  const board = $("#board"), promo = $("#promo"), arrow = $("#arrow");
   const rows = S.fen.split(" ")[0].split("/");
   const aiPly = lastAgentPly(), aiUci = aiPly && S.agent[aiPly] ? S.agent[aiPly].uci : null;
   const aiSq = aiUci ? [aiUci.slice(0, 2), aiUci.slice(2, 4)] : [];
@@ -480,6 +486,11 @@ function renderBoard() {
   board.classList.toggle("locked", !S.myTurn);
   board.innerHTML = html.join("");
   board.appendChild(promo);
+  board.appendChild(arrow);
+  // The AI's move as an arrow, only while it is the latest move: once you have answered, the shaded squares remain.
+  const shape = aiUci && S.last === aiUci ? OG.arrowShape(aiUci, flip()) : null;
+  arrow.toggleAttribute("hidden", !shape);   // an SVG element has no .hidden property
+  if (shape) arrow.firstElementChild.setAttribute("points", shape.points);
   board.querySelectorAll(".sq").forEach(el => el.onclick = () => clickSquare(el.dataset.sq));
   applyHighlight();
 }
@@ -567,7 +578,12 @@ async function send(uci) {
 
 // ---------- panels ----------
 
-function say(html, cls) { const s = $("#status"); s.className = "status " + (cls || ""); s.innerHTML = html; }
+function say(html, cls) {
+  const s = $("#status"); s.className = "status " + (cls || ""); s.innerHTML = html;
+  // The full-board layout keeps the drawer shut: the one-line state ("Your move") sits in the top bar.
+  const big = s.querySelector(".big"), h = $("#hstatus");
+  h.textContent = (big || s).textContent.trim(); h.dataset.s = cls || "";
+}
 
 function render() {
   // The pieces of the page that carry moves are rebuilt on every event: re-read what the pointer is over.
@@ -793,14 +809,45 @@ async function resign() {
 }
 function playScripted() { if (S.myTurn && S.scripted && !S.sending) send(S.hint || S.scripted); }
 
+// ---------- full-board layout: the drawer ----------
+//
+// At half a screen wide the board takes the whole window. The state line and the game controls move up into the
+// drawer (with the move list, the coach and the telemetry panel), which slides in from the right on the button or
+// the M key and goes away on the button, M or Esc.
+
+const root = document.documentElement;
+const drawerOpen = () => root.classList.contains("drawer-open");
+function setDrawer(open) {
+  open = !!open && root.classList.contains("compact");
+  root.classList.toggle("drawer-open", open);
+  const b = $("#drawerBtn");
+  b.setAttribute("aria-expanded", String(open));
+  b.innerHTML = open ? `✕ Close <kbd>Esc</kbd>` : `☰ Moves <kbd>M</kbd>`;
+}
+// Where the state line and controls live: under the board normally, at the top of the drawer in the full-board layout.
+function syncLayout() {
+  const ctl = $("#ctl"), home = ctl.parentElement, compact = root.classList.contains("compact");
+  if (compact && home.id !== "side") $("#side").prepend(ctl);
+  else if (!compact && home.id === "side") document.querySelector(".stage").appendChild(ctl);
+  if (!compact) setDrawer(false); else setDrawer(drawerOpen());
+}
+addEventListener("resize", syncLayout);
+$("#drawerBtn").onclick = () => setDrawer(!drawerOpen());
+// The strip floats over the bottom of the board: while the pointer is over it, it fades, so the squares under it stay playable.
+$("#board").addEventListener("mousemove", e => { const s = $("#laststrip"); s.classList.toggle("dim", !s.hidden && OG.nearRect(e.clientX, e.clientY, s.getBoundingClientRect(), 10)); });
+$("#board").addEventListener("mouseleave", () => $("#laststrip").classList.remove("dim"));
+
 $("#newGame").onclick = newGame;
 $("#resign").onclick = resign;
 $("#scripted").onclick = playScripted;
 document.addEventListener("keydown", e => {
   if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+  if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) { if (root.classList.contains("compact")) { e.preventDefault(); setDrawer(!drawerOpen()); } return; }
+  if (e.key === "Escape" && drawerOpen()) { setDrawer(false); return; }
   if (e.key === " " || e.key === "Enter") { if (S.myTurn && S.scripted) { e.preventDefault(); playScripted(); } }
   else if (e.key === "Escape") { S.sel = null; $("#promo").hidden = true; renderBoard(); }
 });
+syncLayout();
 init();
 </script>
 </body>
