@@ -1,4 +1,4 @@
-// Run by `go test ./internal/web` (TestLiveJS), or directly: node --test internal/web/jstest/live.test.mjs
+// Run by `go test ./internal/web` (TestTutorialJS), or directly: node --test internal/web/jstest/live.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
