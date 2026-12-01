@@ -38,6 +38,29 @@ func WinningChances(cp int) float64 {
 	return 2/(1+math.Exp(-0.00368208*c)) - 1
 }
 
+// WhiteEval turns the evaluation after ply `ply` (given from the point of view of
+// the side that just moved, as Grade.EvalAfterCP is) into White's point of view,
+// for the live evaluation bar. Odd plies are White's moves. A forced mate is
+// reported as mate, a signed count of full moves (positive: White mates; 0 means
+// the game is already checkmate), and cp is then clamped to ±engine.MateCP.
+func WhiteEval(ply, moverCP int) (cp, mate int) {
+	cp = moverCP
+	if ply%2 == 0 {
+		cp = -moverCP
+	}
+	if abs := max(cp, -cp); abs >= MateThresholdCP {
+		mate = engine.MateCP - abs
+		if cp < 0 {
+			mate = -mate
+		}
+	}
+	return cp, mate
+}
+
+// MateThresholdCP is the smallest |cp| treated as a forced mate rather than a
+// big material edge (the engine maps mates to ±(MateCP - distance)).
+const MateThresholdCP = 9000
+
 // Classify uses Lichess-style thresholds on the drop in winning chances,
 // which behaves better than raw centipawn loss in already-decided positions.
 func Classify(drop float64, playedBest bool) string {

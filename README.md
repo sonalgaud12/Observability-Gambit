@@ -474,6 +474,14 @@ Stockfish games' traces if it wants to show them.
    tokens, tool calls and illegal tries so far. When it moves, its panel shows the
    same chips as the replay and the model's answer; a second later the Stockfish
    grade (best … blunder) appears, and the **Open trace** link follows.
+   **Evaluation bar.** The bar beside the board is Stockfish's verdict after each
+   graded move, from White's side: White fills from the bottom (it flips when you play
+   Black), the split follows the same win-chance curve the grader uses so a small edge
+   moves it a little, and the number reads `+1.2`, `-0.8`, `M3` or `-M2`. It reuses the
+   grade the server already computes (`eval_white_cp` and `eval_white_mate` on
+   `human_graded` and `agent_graded`), so there is no extra search. It starts at 0.0,
+   catches up when a grade arrives, and is thin and unlabelled on narrow screens.
+   The replay and tutorial pages could reuse `OG.evalShare` and `OG.evalLabel`.
 5. Click any agent move in the move list to bring its panel and trace back.
 6. When the game ends the status box links to its replay, with the risk timeline.
 

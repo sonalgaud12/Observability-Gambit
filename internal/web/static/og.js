@@ -101,7 +101,26 @@ const OG = (() => {
       <p>Observability Gambit · Open Source Summit Japan, 7 Dec 2026 · Playing the AI needs a passcode; the recorded games and tutorial are open to all.</p>`;
     document.body.appendChild(f);
   }
+  // ---- evaluation bar: White's evaluation -> bar split and label ----
+  // White's share of the bar, 0..1. Centipawns go through the same logistic win-chance curve the
+  // grader uses (clamped at ±1000 cp), so +0.5 nudges the bar and +5 nearly fills it. A forced
+  // mate fills it completely. With no evaluation yet the bar sits at 50%.
+  function evalShare(cp, mate) {
+    if (mate) return mate > 0 ? 1 : 0;
+    if (cp == null || isNaN(cp)) return 0.5;
+    if (Math.abs(cp) >= 9000) return cp > 0 ? 1 : 0; // checkmate on the board (mate 0)
+    const c = Math.max(-1000, Math.min(1000, cp));
+    return 1 / (1 + Math.exp(-0.00368208 * c)); // == (winningChances + 1) / 2
+  }
+  // The small number: +1.2, -0.8, M3, -M2, and 1-0 / 0-1 once the game is checkmate.
+  function evalLabel(cp, mate) {
+    if (mate === 0 && cp != null && Math.abs(cp) >= 9000) return cp > 0 ? "1-0" : "0-1";
+    if (mate) return (mate < 0 ? "-M" : "M") + Math.abs(mate);
+    if (cp == null || isNaN(cp)) return "0.0";
+    const v = Math.round(Math.abs(cp)) / 100;
+    return (cp > 0 && v >= 0.05 ? "+" : cp < 0 && v >= 0.05 ? "-" : "") + v.toFixed(1);
+  }
   if (typeof document === "undefined") { /* loaded by a test, not a page */ }
   else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", chrome); else chrome();
-  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, explainMove, tag, playTab, LINKS };
+  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, explainMove, tag, playTab, LINKS, evalShare, evalLabel };
 })();

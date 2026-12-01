@@ -67,6 +67,7 @@ func (s *Session) gradeHuman(ctx context.Context, before *chess.Position, mv *ch
 		"win_chance_drop": gr.WinChanceDrop, "win_pct_lost": WinPercentLost(gr),
 		"best_move": gr.BestMove, "eval_before_cp": gr.EvalBeforeCP, "eval_after_cp": gr.EvalAfterCP,
 	}
+	ev["eval_white_cp"], ev["eval_white_mate"] = WhiteEval(ply, gr.EvalAfterCP)
 	if note, ok := Coach(before, mv, gr, true); ok {
 		ev["coach"] = note
 	}
