@@ -505,7 +505,7 @@ in plain words, in addition to the grade and the rule-based reason above.
 
 ### Trace links and the Collector
 
-The Collector batches spans (2s) before Tempo gets them, so a trace is not there the
+The Collector batches spans (200 ms) before Tempo gets them, and Tempo takes longer to index them for search, so a trace is not there the
 instant the move lands. The link therefore appears `--trace-delay` (5s) after the grade,
 with a countdown. These things keep it honest:
 
@@ -622,3 +622,29 @@ when the server returns visible reasoning), `gen_ai.tool.definitions`,
 `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`, plus the
 `gen_ai.client.inference.operation.details` event. With it off, none of them
 are recorded.
+
+### The `chess.move` log record (human games)
+
+For every graded agent move in a human game (`gambit.run.mode=human`) the game
+writes one small log record through the same OTLP logs path as the GenAI
+events, so a watcher (the talk deck's live play slide) can spot a new move in
+Loki within a few seconds. Trace search takes 20 to 30 seconds to find a new
+trace; fetching a trace by its ID is much quicker, so the record carries the
+trace ID to load it by.
+
+- Name: the OTel `EventName` is `chess.move`, and the same value is also set as
+  an `event.name` attribute, in case Loki ingestion does not keep the
+  `EventName` field. Select on either. (Not yet checked against a real Loki.)
+- Resource: the same `service.name` and resource as the `chess.move` traces.
+- Attributes: `gambit.player.label`, `gambit.run.mode` (`human`),
+  `chess.game.id`, `chess.ply`, `chess.move.san`, `chess.move.class`
+  (`best`, `good`, `inaccuracy`, `mistake` or `blunder`) and
+  `chess.move.latency_ms` (how long the agent took to decide).
+- Trace context: the record's trace ID and span ID are those of the move's
+  `chess.move` root span, so Loki stores `trace_id` and `span_id`.
+- Emitted once the engine has graded the move. It never holds prompt text,
+  reasoning or FEN history, and batch (non-human) games do not write it.
+
+To get the record and its trace out quickly, the game server's batch exporters
+flush every 500 ms (traces) and 1 s (logs), and the Collector's `batch`
+processor waits at most 200 ms.

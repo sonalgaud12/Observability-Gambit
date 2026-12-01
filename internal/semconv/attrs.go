@@ -107,10 +107,16 @@ const (
 	MetricExecuteToolDuration       = "gen_ai.execute_tool.duration"
 )
 
+// EventName is the standard event.name attribute.
+const EventName = attribute.Key("event.name")
+
 // Event names (events.yaml). Events are log records with an event name.
 const (
-	EventInferenceDetails   = "gen_ai.client.inference.operation.details"
-	EventEvaluationResult   = "gen_ai.evaluation.result"
+	EventInferenceDetails = "gen_ai.client.inference.operation.details"
+	EventEvaluationResult = "gen_ai.evaluation.result"
+	// One small record per graded agent move in a human game, for anything
+	// that wants to notice a new move within seconds (see README).
+	EventChessMove          = "chess.move"
 	EventInferenceException = "gen_ai.client.inference.exception"
 	// The agent runs in-process, so its span is gen_ai.invoke_agent.internal
 	// and its exception event is gen_ai.invoke_agent.exception, not
@@ -198,6 +204,9 @@ const (
 	ChessCPLoss        = attribute.Key("chess.eval.cp_loss")
 	ChessWinChanceDrop = attribute.Key("chess.eval.win_chance_drop")
 	ChessMoveClass     = attribute.Key("chess.move.class") // best | good | inaccuracy | mistake | blunder
+	// How long the agent took to decide the move, in milliseconds. Only on
+	// the chess.move log record.
+	ChessMoveLatencyMS = attribute.Key("chess.move.latency_ms")
 	ChessBestMove      = attribute.Key("chess.eval.best_move")
 	ChessEngineDepth   = attribute.Key("chess.eval.depth")
 )

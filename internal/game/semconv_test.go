@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sonalgaud12/observability-gambit/internal/agent"
+	"github.com/sonalgaud12/observability-gambit/internal/dataset"
 	"github.com/sonalgaud12/observability-gambit/internal/llm"
 	"github.com/sonalgaud12/observability-gambit/internal/telemetry/telemetrytest"
 )
@@ -130,5 +131,84 @@ func TestFallbackEvaluationHasNoResponseID(t *testing.T) {
 	}
 	if !ev[0].Attrs["chess.fallback"].AsBool() {
 		t.Errorf("fallback evaluation not marked")
+	}
+}
+
+// A graded agent move in a human game writes exactly one small chess.move log
+// record, in the root span's trace, so a watcher can find the move in Loki
+// seconds before trace search can and then load the trace by its ID.
+func TestHumanMoveEmitsOneMoveLogRecord(t *testing.T) {
+	rec := telemetrytest.Install(t)
+	p, err := newGradingPlayer(Config{Grader: fakeGrader{blunderSAN: "e4", bestSAN: "d4"}, MockBrainSkill: -1, GraderDepth: 12}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag := agent.New(agent.Config{Model: "m", Tools: true}, llm.Instrument(oneMove{"e4"}), 1)
+	pm, err := p.decide(context.Background(), chess.NewGame(), ag, "scripted", "g-test",
+		moveOpts{mode: dataset.ModeHuman, player: "ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pm.finish(); err != nil {
+		t.Fatal(err)
+	}
+
+	evs := rec.Events("chess.move")
+	if len(evs) != 1 {
+		t.Fatalf("want one chess.move log record, got %d", len(evs))
+	}
+	e := evs[0]
+	root, ok := rec.Span("chess.move")
+	if !ok {
+		t.Fatal("no chess.move root span")
+	}
+	if e.TraceID != root.TraceID() || e.SpanID != root.SpanID() {
+		t.Errorf("record not in the chess.move trace: %s/%s vs %s/%s", e.TraceID, e.SpanID, root.TraceID(), root.SpanID())
+	}
+	if e.Severity != log.SeverityInfo {
+		t.Errorf("severity = %v", e.Severity)
+	}
+	for k, want := range map[string]string{
+		"gambit.player.label": "ada", "gambit.run.mode": dataset.ModeHuman, "chess.game.id": "g-test",
+		"chess.move.san": "e4", "chess.move.class": ClassBlunder, "event.name": "chess.move",
+	} {
+		if got := e.Attrs[k].AsString(); got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
+	}
+	if got := e.Attrs["chess.ply"].AsInt64(); got != 1 {
+		t.Errorf("chess.ply = %d, want 1", got)
+	}
+	if _, ok := e.Attrs["chess.move.latency_ms"]; !ok {
+		t.Error("record lacks chess.move.latency_ms")
+	}
+	// Small and not personal: only the contract's keys (plus the conversation id).
+	for k := range e.Attrs {
+		switch k {
+		case "gambit.player.label", "gambit.run.mode", "chess.game.id", "chess.ply", "chess.move.san",
+			"chess.move.class", "chess.move.latency_ms", "event.name", "gen_ai.conversation.id":
+		default:
+			t.Errorf("unexpected attribute %q on the chess.move record", k)
+		}
+	}
+}
+
+// Batch (non-human) games do not write the record.
+func TestBatchMoveEmitsNoMoveLogRecord(t *testing.T) {
+	rec := telemetrytest.Install(t)
+	p, err := newGradingPlayer(Config{Grader: fakeGrader{}, MockBrainSkill: -1, GraderDepth: 12}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag := agent.New(agent.Config{Model: "m", Tools: true}, llm.Instrument(oneMove{"e4"}), 1)
+	pm, err := p.decide(context.Background(), chess.NewGame(), ag, "scripted", "g-test", moveOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pm.finish(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(rec.Events("chess.move")); n != 0 {
+		t.Errorf("batch move wrote %d chess.move records", n)
 	}
 }
