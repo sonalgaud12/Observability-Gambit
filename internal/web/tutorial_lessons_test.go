@@ -405,7 +405,7 @@ func TestTutorialJS(t *testing.T) {
 	if err != nil {
 		t.Skip("node is not installed; run `node --test internal/web/jstest/tutorial.test.mjs` where it is")
 	}
-	out, err := exec.Command(node, "--test", "jstest/tutorial.test.mjs").CombinedOutput()
+	out, err := exec.Command(node, "--test", "jstest/tutorial.test.mjs", "jstest/live.test.mjs").CombinedOutput()
 	if err != nil {
 		t.Fatalf("node tests failed: %v\n%s", err, out)
 	}

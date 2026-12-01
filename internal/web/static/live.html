@@ -148,6 +148,14 @@
 </style>
 <link rel="stylesheet" href="og.css">
 <script src="og.js"></script>
+<script>
+// Split-screen mode: ?compact=1 forces it, ?compact=0 forbids it; otherwise it follows the window (about half a screen wide).
+(function () {
+  const q = new URLSearchParams(location.search).get("compact");
+  const apply = () => document.documentElement.classList.toggle("compact", q === "1" || (q !== "0" && innerWidth >= 700 && innerWidth <= 1100));
+  apply(); addEventListener("resize", apply);
+})();
+</script>
 <script src="faro.js" defer></script>
 </head>
 <body>
@@ -166,19 +174,19 @@
 <div id="conn" role="alert" hidden></div>
 
 <main>
-  <div>
+  <div class="stage">
     <div class="boardrow">
       <div id="board" aria-label="Chess board" class="locked"><div id="promo" hidden></div></div>
       <div id="evalbar" role="img" aria-label="Stockfish evaluation: equal" title="Stockfish evaluation, from White's point of view">
         <div class="ev-w"></div><div class="ev-mid"></div><div class="ev-n at-white-end">0.0</div>
       </div>
     </div>
+    <div id="laststrip" class="laststrip" aria-live="polite"></div>
     <div id="tip" class="tip" aria-live="polite"></div>
     <div class="pkey" aria-label="What the pieces are called">
       <span><b><img src="pieces/wK.svg" alt="" width="26" height="26"></b>King</span><span><b><img src="pieces/wQ.svg" alt="" width="26" height="26"></b>Queen</span><span><b><img src="pieces/wR.svg" alt="" width="26" height="26"></b>Rook</span><span><b><img src="pieces/wB.svg" alt="" width="26" height="26"></b>Bishop</span><span><b><img src="pieces/wN.svg" alt="" width="26" height="26"></b>Knight</span><span><b><img src="pieces/wP.svg" alt="" width="26" height="26"></b>Pawn</span>
     </div>
     <div id="status" class="status" role="status" aria-live="polite"></div>
-    <div id="coach" class="coach" aria-live="polite" hidden></div>
     <div class="controls">
       <select id="color" aria-label="Your colour"><option value="white">Play white</option><option value="black">Play black</option></select>
       <select id="model" aria-label="Which model you play against" hidden></select>
@@ -188,13 +196,17 @@
     </div>
     <div class="controls">
       <label class="muted">Scripted opening <input type="text" id="script" placeholder="e4 Nf3 Bc4" aria-label="Scripted opening moves"></label>
-      <span class="muted" style="font-size:13px"><kbd>space</kbd> plays the next scripted move · <kbd>esc</kbd> deselects</span>
+      <span class="muted fold" style="font-size:13px"><kbd>space</kbd> plays the next scripted move · <kbd>esc</kbd> deselects</span>
     </div>
   </div>
 
-  <div>
+  <div class="side">
+    <section class="movebox" aria-label="Moves">
+      <div class="movebox-head"><span>Moves</span><span class="muted" id="movecount"></span></div>
+      <div class="moves" id="moves"></div>
+    </section>
+    <div id="coach" class="coach" aria-live="polite" hidden></div>
     <div class="panel" id="panel"></div>
-    <div class="moves" id="moves"></div>
     <details class="legend"><summary>What do the grades mean?</summary>
       <p class="gradeNote" style="margin:8px 0 0">After each move, Stockfish (a very strong chess program) compares it with the best move it can find.</p>
       <dl id="legend"></dl>
@@ -434,7 +446,9 @@ const isMine = (c) => c !== "." && (c === c.toUpperCase()) === (S.humanColor ===
 function renderBoard() {
   const board = $("#board"), promo = $("#promo");
   const rows = S.fen.split(" ")[0].split("/");
-  const lastSq = S.last ? [S.last.slice(0, 2), S.last.slice(2, 4)] : [];
+  const aiPly = lastAgentPly(), aiUci = aiPly && S.agent[aiPly] ? S.agent[aiPly].uci : null;
+  const aiSq = aiUci ? [aiUci.slice(0, 2), aiUci.slice(2, 4)] : [];
+  const lastSq = S.last && S.last !== aiUci ? [S.last.slice(0, 2), S.last.slice(2, 4)] : [];
   const targets = S.sel ? (S.legal[S.sel] || []).map(u => u.slice(2, 4)) : [];
   const checkSq = S.plies.length ? OG.checkSquare(S.fen, S.plies[S.plies.length - 1].san) : null;
   const hint = S.myTurn && S.hint ? [S.hint.slice(0, 2), S.hint.slice(2, 4)] : [];
@@ -447,6 +461,8 @@ function renderBoard() {
       const sq = "abcdefgh"[f] + (8 - r), c = cells[f];
       const cls = ["sq", (r + f) % 2 === 0 ? "l" : "d"];
       if (lastSq.includes(sq)) cls.push("last");
+      if (aiSq.length && sq === aiSq[0]) cls.push("ai-from");
+      if (aiSq.length && sq === aiSq[1]) cls.push("ai-to");
       if (S.sel === sq) cls.push("sel");
       if (targets.includes(sq)) cls.push("target", c !== "." ? "cap" : "x");
       if (hint.includes(sq)) cls.push("hint");
@@ -557,7 +573,7 @@ function render() {
   // The pieces of the page that carry moves are rebuilt on every event: re-read what the pointer is over.
   const under = document.querySelectorAll("[data-from]:hover");
   S.hover = under.length ? moveOf(under[under.length - 1]) : null;
-  renderStatus(); renderPanel(); renderMoves(); renderCoach(); renderBoard(); renderEvalBar();
+  renderStatus(); renderPanel(); renderMoves(); renderCoach(); renderBoard(); renderEvalBar(); renderStrip();
   $("#resign").disabled = !S.id || !!S.over || !!S.error;
   const sc = $("#scripted");
   sc.disabled = !(S.myTurn && S.scripted && !S.sending);
@@ -643,27 +659,68 @@ function renderPanel() {
 function lastAgentPly() { for (let i = S.plies.length - 1; i >= 0; i--) if (S.plies[i].by === "agent") return S.plies[i].ply; return null; }
 function fmtCP(cp) { if (Math.abs(cp) >= 9000) return cp > 0 ? "+M" : "-M"; return (cp >= 0 ? "+" : "") + (cp / 100).toFixed(1); }
 
+// The "last move" strip under the board: the same fields slide 7 shows, always in view.
+// It follows the AI's newest move (and the human move before it), or the AI's clock while it thinks.
+function stripState() {
+  const ap = lastAgentPly(), a = ap && S.agent[ap];
+  const humanSan = (ply) => { const h = S.plies.find(p => p.ply === ply && p.by === "human"); return h ? h.san : ""; };
+  const lastHuman = (() => { for (let i = S.plies.length - 1; i >= 0; i--) if (S.plies[i].by === "human") return S.plies[i]; return null; })();
+  if (S.thinking) {
+    const t = S.thinking;
+    return { you: humanSan(t.ply - 1), thinking: true, ms: Math.max(0, Date.now() - t.started), trace: t.trace_id };
+  }
+  if (a && (!lastHuman || lastHuman.ply < a.ply)) {
+    const g = a.grade && !a.grade.failed ? a.grade.class : "";
+    return { you: humanSan(a.ply - 1), ai: a.san, grade: g, ms: a.latency_ms, trace: a.trace_id };
+  }
+  return { you: lastHuman ? lastHuman.san : "" };
+}
+function renderStrip() {
+  const el = $("#laststrip");
+  if (!S.id) { el.hidden = true; return; }
+  const parts = OG.stripParts(stripState());
+  el.hidden = !parts.length;
+  el.innerHTML = parts.map(p => p.k === "grade"
+    ? `<span class="sp grade" ${p.g ? `data-g="${esc(p.g)}" style="background:${CLASS_COLOR[p.g]}" title="${esc(gradeTitle(p.g))}"` : ""}>${esc(p.t)}</span>`
+    : `<span class="sp ${p.k}">${esc(p.t)}</span>`).join('<span class="sep" aria-hidden="true">·</span>');
+}
+
+// The move list: one panel, moves paired by number (1. Nf3 d5). Each AI move carries its grade chip and think time; the
+// coach's comment on any move sits under its pair. The newest move stays in view.
 function renderMoves() {
   const m = $("#moves");
-  const rows = [];
-  for (let i = 0; i < S.plies.length; i += 2) {
-    const cell = (pl) => {
-      if (!pl) return "<span></span>";
-      const g = pl.by === "agent" ? S.agent[pl.ply] && S.agent[pl.ply].grade : S.human[pl.ply] && S.human[pl.ply].grade;
-      const real = g && !g.failed;
-      const dot = `<span class="dot" style="background:${real ? CLASS_COLOR[g.class] : "var(--muted)"}" title="${real ? esc(gradeTitle(g.class)) : "No grade yet"}"></span>`;
-      const sel = (pl.by === "agent" ? (S.picked ?? lastAgentPly()) === pl.ply && !S.thinking : coachPly() === pl.ply) ? "sel" : "";
-      const ex = pl.explain;
-      const a = ex ? ` data-from="${esc(ex.from)}" data-to="${esc(ex.to)}" data-text="${esc(ex.text)}" title="${esc(ex.text)}" aria-label="${esc(ex.text)}"` : "";
-      return `<button class="${pl.by} ${sel}" data-ply="${pl.ply}" data-by="${pl.by}"${a}>${dot}${sanGlyph(pl.san)}${esc(pl.san)}</button>`;
-    };
-    rows.push(`<span class="n">${i / 2 + 1}.</span>${cell(S.plies[i])}${cell(S.plies[i + 1])}`);
-  }
-  m.innerHTML = rows.join("");
+  const nearEnd = m.scrollHeight - m.scrollTop - m.clientHeight < 80;
+  const grew = S.plies.length !== +(m.dataset.plies || 0);
+  const cell = (pl) => {
+    if (!pl) return `<div class="mcell empty"></div>`;
+    const g = pl.by === "agent" ? S.agent[pl.ply] && S.agent[pl.ply].grade : S.human[pl.ply] && S.human[pl.ply].grade;
+    const real = g && !g.failed;
+    const sel = (pl.by === "agent" ? (S.picked ?? lastAgentPly()) === pl.ply && !S.thinking : coachPly() === pl.ply) ? "sel" : "";
+    const ex = pl.explain;
+    const a = ex ? ` data-from="${esc(ex.from)}" data-to="${esc(ex.to)}" data-text="${esc(ex.text)}" title="${esc(ex.text)}" aria-label="${esc(ex.text)}"` : "";
+    const chipH = real ? `<span class="cls sm" data-g="${g.class}" style="background:${CLASS_COLOR[g.class]}" title="${esc(gradeTitle(g.class))}">${esc(g.class)}</span>`
+      : g ? "" : `<span class="cls sm pending">grading…</span>`;
+    const ag = pl.by === "agent" ? S.agent[pl.ply] : null;
+    const tt = ag ? OG.thinkTime(ag.latency_ms) : "";
+    const ts = ag ? OG.traceSuffix(ag.trace_id) : "";
+    return `<div class="mcell ${pl.by}"><button class="${pl.by} ${sel}" data-ply="${pl.ply}" data-by="${pl.by}"${a}>${sanGlyph(pl.san)}${esc(pl.san)}</button>
+      <span class="mmeta">${chipH}${tt ? `<span class="mt">${tt}</span>` : ""}${ts ? `<span class="mt tr">${ts}</span>` : ""}</span></div>`;
+  };
+  const say = (pl) => {
+    if (S.engine || !live.info || !live.info.coach || !pl) return "";
+    const c = S.coach[pl.ply] || {}, parts = [c.comment, c.why].filter(x => x && x.state === "done");
+    if (!parts.length) return "";
+    return `<div class="mcom ${pl.by}"><b>${esc(pl.san)}</b> ${parts.map(x => esc(x.text)).join(" ")}</div>`;
+  };
+  const rows = OG.pairMoves(S.plies).map(r => `<div class="mrow"><span class="n">${r.n}.</span>${cell(r.white)}${cell(r.black)}${say(r.white)}${say(r.black)}</div>`);
+  m.innerHTML = rows.length ? rows.join("") : `<p class="muted mempty">Moves appear here, in pairs, as you play.</p>`;
+  m.dataset.plies = S.plies.length;
+  $("#movecount").textContent = S.plies.length ? `${Math.ceil(S.plies.length / 2)} move${S.plies.length > 2 ? "s" : ""}` : "";
   m.querySelectorAll("button[data-ply]").forEach(b => b.onclick = () => {
     if (b.dataset.by === "human") S.coachPicked = +b.dataset.ply; else S.picked = +b.dataset.ply;
     S.thinking ? renderCoach() : render();
   });
+  if (grew || nearEnd) m.scrollTop = m.scrollHeight;
 }
 
 // ---------- feedback on the human's moves ----------
@@ -719,6 +776,7 @@ function tick() {
     if (t.timeout && el > t.timeout + 4000) showConn(`No answer from the stage server for ${(el / 1000).toFixed(0)}s (limit ${(t.timeout / 1000).toFixed(0)}s). If this does not clear, press New game; the recorded games still work.`);
     else if ($("#conn").textContent.startsWith("No answer")) showConn("");
   } else if ($("#conn").textContent.startsWith("No answer")) showConn("");
+  if (S.thinking) renderStrip();
   const slot = $("#traceSlot");
   if (slot) { const ply = S.picked ?? lastAgentPly(); if (ply) slot.innerHTML = traceSlot(ply); }
 }
