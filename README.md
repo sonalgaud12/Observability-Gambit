@@ -153,6 +153,7 @@ the effort you will use on stage and adjust. The trade-off:
   cap so thinking cannot crowd out its few sentences.
 
 Nothing here calls the API in tests; they use canned Messages API responses.
+CI runs `go vet`, `go build` and `go test` on every pull request.
 
 ### OpenAI reasoning models: see the reasoning in the trace
 
