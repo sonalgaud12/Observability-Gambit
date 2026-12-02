@@ -119,7 +119,10 @@ const (
 	EventEvaluationResult = "gen_ai.evaluation.result"
 	// One small record per graded agent move in a human game, for anything
 	// that wants to notice a new move within seconds (see README).
-	EventChessMove          = "chess.move"
+	EventChessMove = "chess.move"
+	// The same for the human's graded move: one small record next to the
+	// chess.human_move trace, never named or classed like the agent's.
+	EventChessHumanMove     = "chess.human_move"
 	EventInferenceException = "gen_ai.client.inference.exception"
 	// The agent runs in-process, so its span is gen_ai.invoke_agent.internal
 	// and its exception event is gen_ai.invoke_agent.exception, not

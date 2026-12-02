@@ -5,11 +5,41 @@ import (
 	"log"
 
 	"github.com/notnil/chess"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/trace"
 
 	sc "github.com/sonalgaud12/observability-gambit/internal/semconv"
 )
+
+// emitHumanMoveLog writes the small chess.human_move log record for a graded
+// human move, so a watcher can spot it in Loki within seconds, as it does the
+// agent's chess.move record. ctx must hold the open chess.human_move span, so
+// the record carries that trace's trace and span IDs. It never uses the
+// chess.move name or chess.move.class, so nothing counting the agent's
+// results sees it, and it holds no FEN or prompt.
+func (s *Session) emitHumanMoveLog(ctx context.Context, ply int, san, class string) {
+	if !humanMode(s.runMode()) {
+		return
+	}
+	attrs := []attribute.KeyValue{
+		sc.EventName.String(sc.EventChessHumanMove),
+		sc.ChessGameID.String(s.ID),
+		sc.GambitRunMode.String(s.runMode()),
+		sc.ChessPly.Int(ply),
+		sc.ChessMoveSAN.String(san),
+		sc.ChessPlayerType.String("human"),
+		sc.ChessHumanMoveClass.String(class),
+	}
+	if s.player != "" {
+		attrs = append(attrs, sc.GambitPlayerLabel.String(s.player))
+	}
+	if o := s.opponentAttr(); o != "" {
+		attrs = append(attrs, sc.GambitOpponent.String(o))
+	}
+	s.live.p.genai.Event(ctx, sc.EventChessHumanMove, otellog.SeverityInfo, attrs...)
+}
 
 // gradeHuman grades one move the human played and publishes "human_graded".
 //
@@ -59,6 +89,7 @@ func (s *Session) gradeHuman(ctx context.Context, before *chess.Position, mv *ch
 		sc.ChessHumanWinChanceDrop.Float64(gr.WinChanceDrop),
 		sc.ChessHumanBestMove.String(gr.BestMove),
 	)
+	s.emitHumanMoveLog(gctx, ply, san, gr.Class)
 	if ctx.Err() != nil {
 		return
 	}
