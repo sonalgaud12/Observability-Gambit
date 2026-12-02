@@ -572,6 +572,15 @@ The person's own moves are graded too, so a beginner learns while they play:
   `chess.human.move.class`, `chess.human.eval.*`. It has no `gen_ai.*` attributes
   and no `chess.move.class`, so dashboards built on the agent's attributes ignore
   it; it is in Tempo like every other trace.
+- Each graded human move also writes one small `chess.human_move` log record
+  (the same OTLP logs path as the agent's `chess.move` record, with the OTel
+  `EventName` and an `event.name` attribute both set), carrying the trace and span
+  ID of that move's `chess.human_move` trace, so it can be found in Loki within
+  seconds instead of waiting for trace search. Attributes: `chess.game.id`,
+  `gambit.run.mode`, `chess.ply`, `chess.move.san`, `chess.player.type=human`,
+  `chess.human.move.class`, plus `gambit.player.label` and `gambit.opponent` when
+  set. It has no FEN or prompt, never uses `chess.move.class` or the `chess.move`
+  name, and is not written when grading fails.
 
 ### The coach
 

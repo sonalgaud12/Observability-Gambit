@@ -14,10 +14,12 @@ import (
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/sonalgaud12/observability-gambit/internal/agent"
 	"github.com/sonalgaud12/observability-gambit/internal/dataset"
 	"github.com/sonalgaud12/observability-gambit/internal/llm"
+	"github.com/sonalgaud12/observability-gambit/internal/telemetry/telemetrytest"
 )
 
 var recorder = tracetest.NewSpanRecorder()
@@ -934,4 +936,80 @@ func TestLiveAgentBlunderComesWithACoachNote(t *testing.T) {
 	}
 	s.Abort()
 	<-s.Done()
+}
+
+// A graded human move writes exactly one chess.human_move log record in the
+// human span's trace; the agent's chess.move records are still its own.
+func TestLiveHumanMoveWritesALogRecord(t *testing.T) {
+	rec := telemetrytest.Install(t)
+	f := newLive(t, func(c *LiveConfig) { c.Grader = fakeGrader{blunderSAN: "f3"} })
+	s, _ := f.live.Start(StartOptions{Player: "ada"})
+	turn := waitFor(t, s, 0, "human_turn", nil)
+	if _, err := s.Submit("f2f3"); err != nil {
+		t.Fatal(err)
+	}
+	moved := waitFor(t, s, turn.ID, "human_moved", nil)
+	waitFor(t, s, moved.ID, "human_graded", nil)
+	am := waitFor(t, s, moved.ID, "agent_moved", nil)
+	waitFor(t, s, am.ID, "agent_graded", nil)
+	s.Abort()
+	<-s.Done()
+
+	evs := rec.Events("chess.human_move")
+	if len(evs) != 1 {
+		t.Fatalf("%d chess.human_move records, want 1", len(evs))
+	}
+	e := evs[0]
+	var span trace.SpanContext
+	for _, sp := range rec.Spans.Ended() {
+		if sp.Name() == "chess.human_move" {
+			span = sp.SpanContext()
+		}
+	}
+	if !span.IsValid() || e.TraceID != span.TraceID() || e.SpanID != span.SpanID() {
+		t.Errorf("record ids %s/%s, human span %s/%s", e.TraceID, e.SpanID, span.TraceID(), span.SpanID())
+	}
+	for k, want := range map[string]string{
+		"event.name": "chess.human_move", "chess.game.id": s.ID, "gambit.run.mode": "human",
+		"chess.move.san": "f3", "chess.player.type": "human", "chess.human.move.class": ClassBlunder,
+		"gambit.player.label": "ada",
+	} {
+		if got := e.Attrs[k].AsString(); got != want {
+			t.Errorf("record %s = %q, want %q", k, got, want)
+		}
+	}
+	if e.Attrs["chess.ply"].AsInt64() != 1 {
+		t.Errorf("chess.ply = %v", e.Attrs["chess.ply"])
+	}
+	for k := range e.Attrs {
+		if k == "chess.move.class" || k == "chess.fen" || strings.HasPrefix(k, "gen_ai.") {
+			t.Errorf("record carries %s", k)
+		}
+	}
+	// Only the agent's reply is a chess.move record, and it is not the human's.
+	for _, a := range rec.Events("chess.move") {
+		if a.Attrs["chess.player.type"].AsString() == "human" || a.TraceID == e.TraceID {
+			t.Errorf("chess.move record belongs to the human: %v", a.Attrs)
+		}
+	}
+}
+
+// No record when grading fails; the move still has its errored trace.
+func TestLiveFailedGradeWritesNoHumanMoveRecord(t *testing.T) {
+	rec := telemetrytest.Install(t)
+	f := newLive(t, func(c *LiveConfig) { c.Grader = failingGrader{failSAN: "e4"} })
+	s, _ := f.live.Start(StartOptions{})
+	turn := waitFor(t, s, 0, "human_turn", nil)
+	if _, err := s.Submit("e2e4"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, s, turn.ID, "human_graded", nil)
+	s.Abort()
+	<-s.Done()
+	if n := len(rec.Events("chess.human_move")); n != 0 {
+		t.Errorf("%d chess.human_move records after a failed grade", n)
+	}
+	if len(rec.SpanAttrs("chess.human_move")) == 0 {
+		t.Error("no chess.human_move span")
+	}
 }
