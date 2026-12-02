@@ -20,6 +20,9 @@ import (
 // chess.move name or chess.move.class, so nothing counting the agent's
 // results sees it, and it holds no FEN or prompt.
 func (s *Session) emitHumanMoveLog(ctx context.Context, ply int, san, class string) {
+	if !humanMode(s.runMode()) {
+		return
+	}
 	attrs := []attribute.KeyValue{
 		sc.EventName.String(sc.EventChessHumanMove),
 		sc.ChessGameID.String(s.ID),
