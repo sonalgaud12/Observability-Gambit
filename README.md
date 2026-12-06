@@ -285,6 +285,14 @@ The same join works in SQL against ClickHouse: `make sql` runs
 with nothing but `TraceId` joins. That's the reusable takeaway: attach a
 ground-truth label to the trace, then join it back to the trace's own telemetry.
 
+## Data
+
+- **[Observability Gambit on Hugging Face](https://huggingface.co/datasets/nicolevdh/observability-gambit)**
+  is the curated dataset (moves, games and positions), released under CC BY 4.0.
+  Download and cite it from there.
+- **[gambit-data](https://github.com/nicolevanderhoeven/gambit-data)** holds the
+  raw run recordings and the scripts that build the dataset from them.
+
 ## Stage runbook
 
 **Before the talk**
