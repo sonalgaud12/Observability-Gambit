@@ -2,6 +2,9 @@
 
 **Can OpenTelemetry traces predict when an LLM blunders?**
 
+**Slides:** [gra.fan/gambitslides](https://gra.fan/gambitslides), presented at
+Open Source Summit Japan 2026 (OSS Japan 2026).
+
 An LLM agent plays chess against Stockfish. Every move is a trace, instrumented
 with the `gen_ai.*` semantic conventions. A second Stockfish grades every move
 at fixed depth, which gives observability something it rarely has: an
