@@ -81,7 +81,7 @@ const OG = (() => {
   const LINKS = [
     ["The talk", "https://events.linuxfoundation.org/open-source-summit-japan/"],
     ["Code on GitHub", "https://github.com/sonalgaud12/Observability-Gambit"],
-    ["Slides", "https://gra.fan/ogslides"],
+    ["Slides", "https://gra.fan/gambitslides"],
   ];
   // The owners' status page is for the two owners: it is offered only behind the login (the live game page).
   const OWNER_LINKS = [["Live status page", "https://gra.fan/ogpage"]];
