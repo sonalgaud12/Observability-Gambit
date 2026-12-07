@@ -770,3 +770,12 @@ trace ID to load it by.
 To get the record and its trace out quickly, the game server's batch exporters
 flush every 500 ms (traces) and 1 s (logs), and the Collector's `batch`
 processor waits at most 200 ms.
+
+## Licence
+
+The code in this repository is licensed under the [Apache License 2.0](LICENSE).
+
+The recorded data and the datasets built from this project are published
+separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+see [gambit-data](https://github.com/nicolevanderhoeven/gambit-data) and the
+[Hugging Face dataset](https://huggingface.co/datasets/nicolevdh/observability-gambit).
