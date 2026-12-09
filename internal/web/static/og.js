@@ -64,9 +64,10 @@ const OG = (() => {
   }
   // Text tags on squares: words, not only colour.
   const tag = (word, pos) => `<span class="tag ${pos}">${word}</span>`;
-  // The "Play the agent" tab. Playing the agent calls an AI model, so it is behind a login.
-  // cfg is /api/config: live (logged in and human mode on here), live_locked (human mode is
-  // here but this visitor has no passcode). A server with no human mode shows no tab.
+  // The "Play the agent" tab. Playing the agent calls an AI model, so it may be behind a login.
+  // cfg is /api/config: live (this visitor may play here: logged in, or the server lets anyone
+  // play), live_locked (human mode is here but this visitor has no passcode). A server with no
+  // human mode shows no tab.
   function playTab(el, cfg) {
     if (!el) return;
     if (cfg && cfg.live) { el.hidden = false; el.href = "live.html"; return; }
@@ -83,8 +84,18 @@ const OG = (() => {
     ["Code on GitHub", "https://github.com/sonalgaud12/Observability-Gambit"],
     ["Slides", "https://gra.fan/gambitslides"],
   ];
-  // The owners' status page is for the two owners: it is offered only behind the login (the live game page).
+  // The owners' status page is for the two owners: the live game page offers it only to a
+  // visitor logged in with a passcode (ownerLinks), not to everyone who may play.
   const OWNER_LINKS = [["Live status page", "https://gra.fan/ogpage"]];
+  function ownerLinks(cfg) {
+    const nav = document.querySelector("footer.site nav");
+    if (!nav || !(cfg && cfg.auth && cfg.auth.user) || nav.querySelector("[data-owner]")) return;
+    for (const [t, u] of OWNER_LINKS) {
+      const a = document.createElement("a");
+      a.href = u; a.rel = "noopener"; a.textContent = t; a.dataset.owner = "";
+      nav.appendChild(a);
+    }
+  }
   function chrome() {
     const main = document.querySelector("main");
     if (main && !main.id) main.id = "main";
@@ -96,9 +107,8 @@ const OG = (() => {
     if (document.querySelector("footer.site")) return;
     const f = document.createElement("footer");
     f.className = "site";
-    const links = /\/live\.html$/.test(location.pathname) ? LINKS.concat(OWNER_LINKS) : LINKS;
-    f.innerHTML = `<nav aria-label="Links">${links.map(([t, u]) => `<a href="${u}" rel="noopener">${t}</a>`).join("")}</nav>
-      <p>Observability Gambit · Open Source Summit Japan, 7 Dec 2026 · Playing the AI needs a passcode; the recorded games and tutorial are open to all.</p>`;
+    f.innerHTML = `<nav aria-label="Links">${LINKS.map(([t, u]) => `<a href="${u}" rel="noopener">${t}</a>`).join("")}</nav>
+      <p>Observability Gambit · Open Source Summit Japan, 7 Dec 2026 · Games against the AI are limited each day; the recorded games and tutorial are open to all.</p>`;
     document.body.appendChild(f);
   }
   // ---- evaluation bar: White's evaluation -> bar split and label ----
@@ -195,5 +205,5 @@ const OG = (() => {
   }
   if (typeof document === "undefined") { /* loaded by a test, not a page */ }
   else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", chrome); else chrome();
-  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, explainMove, tag, playTab, LINKS, evalShare, evalLabel, pairMoves, traceSuffix, thinkTime, stripParts, compactMode, arrowShape, nearRect };
+  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, explainMove, tag, playTab, ownerLinks, LINKS, evalShare, evalLabel, pairMoves, traceSuffix, thinkTime, stripParts, compactMode, arrowShape, nearRect };
 })();

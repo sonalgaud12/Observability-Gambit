@@ -30,7 +30,31 @@ type preset struct {
 	// Responses selects OpenAI's native Responses API instead of Chat
 	// Completions, so the model's reasoning summary reaches the trace.
 	Responses bool
+
+	// Price is the list price the daily spend limit (--max-spend-per-day)
+	// estimates with (see pricing below). Check it against the provider's
+	// pricing page when it changes.
+	Price game.Price
 }
+
+// Pricing, read from the providers' own pages on 2026-12-10 (USD per million
+// tokens, standard tier):
+//   - claude-haiku-5-5: platform.claude.com/docs/en/about-claude/pricing,
+//     prompts up to 100,000 tokens: input $0.10, output $0.50 (5m cache write
+//     $0.125, cache hit $0.01). Over 100,000 prompt tokens every rate is 5x.
+//   - gpt-6-luna: developers.openai.com/api/docs/models/gpt-6-luna (and
+//     developers.openai.com/api/docs/pricing): input $0.10, output $0.50
+//     (cached input $0.01, cache write $0.125). Over 272K input tokens input
+//     is 2x and output 1.5x.
+//
+// How the estimate applies them: reasoning and thinking tokens are part of
+// the output tokens the clients report (output_tokens_details), so they are
+// priced at the output rate, as both providers bill them. Cached tokens are
+// folded into the input tokens and priced at the full input rate: the game
+// sets no Anthropic cache_control, so Haiku writes no cache; for Luna this
+// over-counts cache hits (10x cheaper) and under-counts cache writes by at
+// most a quarter of the input part. A move's prompt is a few thousand tokens,
+// far below either long-context threshold, so the short-context rates apply.
 
 // presets verified against the providers' documentation on 2026-11-17:
 //   - claude-haiku-5-5 over Anthropic's native Messages API, so the thinking
@@ -47,11 +71,13 @@ var presets = map[string]preset{
 	"haiku-5.5": {
 		Label: "Claude Haiku 5.5", Provider: "anthropic", BaseURL: "https://api.anthropic.com",
 		Model: "claude-haiku-5-5", KeyEnv: "ANTHROPIC_API_KEY", Temperature: -1, MaxTokens: 4096,
+		Price: game.Price{InputPerMTok: 0.10, OutputPerMTok: 0.50}, // see Pricing above
 	},
 	"luna-6": {
 		Label: "GPT-6 Luna", Provider: "openai", BaseURL: "https://api.openai.com/v1",
 		Model: "gpt-6-luna", KeyEnv: "OPENAI_API_KEY", Temperature: -1, MaxTokens: 4096,
 		Effort: "low", Responses: true,
+		Price: game.Price{InputPerMTok: 0.10, OutputPerMTok: 0.50}, // see Pricing above
 	},
 }
 
@@ -100,12 +126,12 @@ func (m *modelFlags) modelChoices(ids []string) ([]game.ModelChoice, error) {
 		if !*m.mock && key == "" {
 			return nil, fmt.Errorf("model %s needs %s to be set (or drop it from --models)", id, p.KeyEnv)
 		}
-		name := p.Model
+		name, price := p.Model, p.Price
 		if *m.mock {
-			name = "mock-" + p.Model
+			name, price = "mock-"+p.Model, game.Price{} // the mock costs nothing
 		}
 		out = append(out, game.ModelChoice{
-			ID: id, Label: p.Label,
+			ID: id, Label: p.Label, Price: price,
 			Agent: agent.Config{
 				Model: name, Temperature: p.Temperature, MaxTokens: p.MaxTokens, MaxRetries: *m.retries,
 				LegalMovesInPrompt: *m.legalInPrompt, Tools: *m.tools,

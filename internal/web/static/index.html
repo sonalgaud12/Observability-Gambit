@@ -167,11 +167,14 @@ const $ = (s) => document.querySelector(s);
   let cfg = {};
   try { cfg = await (await fetch("api/config")).json(); } catch (e) { return; }
   OG.playTab($("#liveTab"), cfg);
-  if (cfg.live) { // logged in, and the AI is available here
-    $("#playPill").textContent = "You are logged in";
-    $("#playText").textContent = "Play one side of a chess game against the AI agent. The coach comments on your moves.";
+  if (cfg.live) { // this visitor may play here: logged in, or open to everyone
+    const open = !(cfg.auth && cfg.auth.user) && cfg.auth && cfg.auth.public_play;
+    $("#playPill").textContent = open ? "Open to everyone" : "You are logged in";
+    $("#playText").textContent = "Play one side of a chess game against the AI agent. The coach comments on your moves." +
+      (open ? " No passcode needed: games are limited each day for everyone together, and one runs at a time." : "");
     $("#playBtn").textContent = "Play the agent";
     $("#playBtn").href = "live.html";
+    $("#playCard").classList.remove("locked");
   } else if (!cfg.live_locked) { // a laptop with no human mode: nothing to unlock
     $("#playCard").hidden = true;
   }

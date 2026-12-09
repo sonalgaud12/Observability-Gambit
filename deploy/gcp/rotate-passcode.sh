@@ -48,6 +48,8 @@ done
 need_name() {
   [ -n "$name" ] || { echo "$cmd needs a name" >&2; usage; }
   [[ "$name" =~ $name_re ]] || { echo "bad name '$name': lowercase letters, digits, - and _, up to 32" >&2; exit 1; }
+  # "public" labels the games of players without a passcode (gambit serve --public-play).
+  [ "$name" != public ] || { echo "the name 'public' is reserved for players without a passcode" >&2; exit 1; }
 }
 secret="og-passcode-$name"
 exists() { gcloud secrets describe "$secret" --project="$PROJECT" >/dev/null 2>&1; }

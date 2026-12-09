@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the prod stack on a laptop (mock model, no API spend):
-the public part and the locked part (no login: the pages and the curated games, and 401 on every AI
-endpoint and on any path that is not listed), two passcodes, the one-game lock, SSE through Caddy,
+the public part and the locked part (no login: the pages, the curated games and, with public play,
+the AI under a "public" label; 401 on the login, Grafana and any path that is not listed), two passcodes, the one-game lock, SSE through Caddy,
 both model options, the passcode label on traces, trace links in Grafana Explore on Tempo, the idle
 timeout, the allow-list.
 
@@ -9,7 +9,9 @@ usage: e2e.py DIR   DIR holds pass.sonal and pass.nic (written by local-test.sh)
                     E2E_PORT is Caddy's https port (default 28443);
                     the stack needs GAMBIT_IDLE_TIMEOUT=20s;
                     E2E_PUBLIC_ONLY=1 runs only the checks that need no game and no Tempo;
-                    E2E_NO_TEMPO=1 plays the games but skips the Tempo and trace-link checks.
+                    E2E_NO_TEMPO=1 plays the games but skips the Tempo and trace-link checks;
+                    E2E_PUBLIC_PLAY=0 when the stack runs with GAMBIT_PUBLIC_PLAY=false
+                    (default 1: anyone may play, as docker-compose.prod.yaml defaults to).
 """
 import base64, http.client, json, ssl, sys, time, threading
 
@@ -18,6 +20,7 @@ PASS = {n: open(f"{S}/pass.{n}").read().strip() for n in ("sonal", "nic")}
 CTX = ssl._create_unverified_context()
 import os
 HOST = "gambit.localhost"; PORT = int(os.environ.get("E2E_PORT", "28443"))
+PUBLIC_PLAY = os.environ.get("E2E_PUBLIC_PLAY", "1") != "0"
 ok = True
 
 def check(name, cond, extra=""):
@@ -124,12 +127,16 @@ def tag(span, k):
 # --- the public part and the locked part -------------------------------------------------------
 PUBLIC_PAGES = ["/", "/replay.html", "/tutorial.html", "/results.html", "/login.html",
                 "/og.css", "/og.js", "/faro.js", "/pieces/wK.svg", "/api/config", "/api/games"]
-# Everything that can reach a model, a page that leads to it, and paths nobody has listed.
-LOCKED = [("POST", "/api/live/new", {"human_color": "white"}), ("POST", "/api/live/move", {"id": "x", "move": "e2e4"}),
-          ("POST", "/api/live/coach", {"id": "x", "ply": 1}), ("POST", "/api/live/resign", {"id": "x"}),
-          ("GET", "/api/live/state?id=x", None), ("GET", "/api/live/events?id=x", None),
-          ("GET", "/live.html", None), ("GET", "/login", None), ("GET", "/api/added-later", None),
-          ("POST", "/api/games", {}), ("GET", "/games.jsonl", None), ("GET", "/api/live/", None)]
+# Human mode: everything that can reach a model and the page that leads to it. Locked unless
+# public play is on; then open (an unknown game is 404, not 401).
+PLAY = [("POST", "/api/live/move", {"id": "x", "move": "e2e4"}),
+        ("POST", "/api/live/coach", {"id": "x", "ply": 1}), ("POST", "/api/live/resign", {"id": "x"}),
+        ("GET", "/api/live/state?id=x", None), ("GET", "/api/live/events?id=x", None),
+        ("GET", "/live.html", None), ("GET", "/api/live/", None)]
+# Always locked: the login itself and paths nobody has listed.
+ALWAYS_LOCKED = [("GET", "/login", None), ("GET", "/api/added-later", None),
+                 ("POST", "/api/games", {}), ("GET", "/games.jsonl", None)]
+LOCKED = ALWAYS_LOCKED + ([] if PUBLIC_PLAY else PLAY + [("POST", "/api/live/new", {"human_color": "white"})])
 
 def curated_ids():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "public-data", "games.jsonl")
@@ -158,9 +165,24 @@ def public_checks():
     c = http.client.HTTPSConnection(HOST, PORT, context=CTX, timeout=30)
     c.request("GET", "/api/games", headers={"Authorization": "Basic " + base64.b64encode(b"nic:wrong").decode()})
     check("a wrong passcode on the game list is refused (401)", c.getresponse().status == 401)
-    # a client cannot claim to be logged in
-    st, _, _ = req(None, "POST", "/api/live/new", {}, headers={"X-Gambit-User": "nic"})
-    check("a spoofed X-Gambit-User cannot start a game (401)", st == 401, str(st))
+    if PUBLIC_PLAY:
+        for method, path, body in PLAY:
+            st, _, _ = req(None, method, path, body)
+            check(f"public play: anonymous {method} {path} is let through (not 401)", st != 401, str(st))
+        # a client cannot claim a passcode's label: its game is labelled "public"
+        st, out, _ = req(None, "POST", "/api/live/new", {}, headers={"X-Gambit-User": "nic"})
+        check("public play: an anonymous game starts", st == 200, f"{st} {out}")
+        if st == 200:
+            started = wait_ev(None, out["id"], "game_started", timeout=20)
+            check("  and a spoofed X-Gambit-User is labelled public, not nic", started and started.get("player") == "public", str(started and started.get("player")))
+            st, _, _ = req("nic", "POST", "/api/live/resign", {"id": out["id"]})
+            check("  a passcode cannot play in a public player's game (403)", st == 403, str(st))
+            req(None, "POST", "/api/live/resign", {"id": out["id"]})
+            wait_ev(None, out["id"], "game_over", timeout=30)
+    else:
+        # a client cannot claim to be logged in
+        st, _, _ = req(None, "POST", "/api/live/new", {}, headers={"X-Gambit-User": "nic"})
+        check("a spoofed X-Gambit-User cannot start a game (401)", st == 401, str(st))
     st, anon, _ = req(None, "GET", "/api/games")
     st2, spoof, _ = req(None, "GET", "/api/games", headers={"X-Gambit-User": "nic"})
     check("a spoofed X-Gambit-User does not widen the game list", st == 200 and anon == spoof)
@@ -170,7 +192,10 @@ def public_checks():
     raw = json.dumps(anon)
     check("anonymous game list has no player label and no human game", '"player"' not in raw and '"mode"' not in raw)
     st, cfg, _ = req(None, "GET", "/api/config")
-    check("anonymous config: AI locked, no trace link", cfg.get("live") is None and cfg.get("live_locked") is True and cfg.get("trace_url") == "", str(cfg.get("live_locked")))
+    if PUBLIC_PLAY:
+        check("anonymous config: AI open to all, no trace link", cfg.get("live") is not None and cfg.get("live_locked") is False and cfg["auth"].get("public_play") is True and cfg.get("trace_url") == "", str(cfg.get("live_locked")))
+    else:
+        check("anonymous config: AI locked, no trace link", cfg.get("live") is None and cfg.get("live_locked") is True and cfg.get("trace_url") == "", str(cfg.get("live_locked")))
     st, _, _ = req(None, "GET", "/api/game?id=" + sorted(ids)[0])
     check("an anonymous visitor can open a curated game", st == 200)
     st, _, _ = req(None, "GET", "/api/game?id=nope")

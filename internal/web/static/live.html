@@ -266,6 +266,7 @@ function fresh() {
 async function init() {
   cfg = await (await fetch("api/config")).json();
   live = cfg.live || {};
+  OG.ownerLinks(cfg);
   if (!live.info) {
     $("#status").innerHTML = `<div class="big">Human mode is off</div><div class="muted">Start the server with <code>gambit serve --live</code> (see the README) to play the agent.</div>`;
     $("#newGame").disabled = true; $("#color").disabled = true; $("#script").disabled = true;

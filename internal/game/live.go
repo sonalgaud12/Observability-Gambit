@@ -2,6 +2,8 @@ package game
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -61,6 +63,14 @@ type LiveConfig struct {
 	IdleTimeout     time.Duration
 	GameTokenBudget int
 
+	// MaxSpendPerDayUSD refuses new AI games once today's estimated spend
+	// (UTC day, priced from each model call's tokens at ModelChoice.Price)
+	// reaches it (ErrSpendLimit); 0 = no limit. See spend.go.
+	MaxSpendPerDayUSD float64
+	// LimitsFile, if set, keeps the game-start counts and today's spend across
+	// a restart, so restarting the server does not reset the caps.
+	LimitsFile string
+
 	// StockfishOpponent adds Stockfish to the opponents a player may pick
 	// (StockfishModelID), next to the AI models. A Stockfish game calls no model: no
 	// agent, no coach, no tokens. Its strength comes from the embedded
@@ -85,6 +95,9 @@ type ModelChoice struct {
 	Label     string       // shown to players
 	Agent     agent.Config // Model, Temperature and MaxTokens differ per model
 	NewClient func(seed int64, brain llm.Brain) llm.Client
+	// Price is the model's list price, for the daily spend limit. Zero: its
+	// calls count as free (the offline mock).
+	Price Price
 }
 
 // ModelInfo is the UI's view of a ModelChoice.
@@ -114,6 +127,9 @@ type LiveInfo struct {
 	IdleTimeoutMS   int64       `json:"idle_timeout_ms"`
 	GameTokenBudget int         `json:"game_token_budget"`
 	Coach           bool        `json:"coach"`
+	// SpendLimitUSD is the daily spend limit (0 = none). Today's total is not
+	// shown: the limit alone tells a player why a game may be refused.
+	SpendLimitUSD float64 `json:"spend_limit_usd,omitempty"`
 }
 
 // StartOptions describe a new game.
@@ -176,8 +192,12 @@ type Live struct {
 	cur      *Session
 	seq      int
 	starts   []time.Time // when recent games started, for the rate limits
-	now      func() time.Time
-	onGame   func(dataset.GameRecord, []dataset.MoveRecord)
+	spendDay string      // the UTC day spentUSD counts
+	spentUSD float64     // today's estimated model spend
+	// saveFailed: the last write of the limits file failed (logged once).
+	saveFailed bool
+	now        func() time.Time
+	onGame     func(dataset.GameRecord, []dataset.MoveRecord)
 }
 
 // modelEntry is a ModelChoice plus the provider its client reports.
@@ -226,6 +246,7 @@ func NewLive(cfg LiveConfig) (*Live, error) {
 		return nil, err
 	}
 	l.p = p
+	l.loadLimits()
 	return l, nil
 }
 
@@ -237,7 +258,7 @@ func (l *Live) Info() LiveInfo {
 		MoveTimeoutMS: l.cfg.MoveTimeout.Milliseconds(), Script: l.cfg.Script,
 		DefaultModel: l.cfg.DefaultModel, Exclusive: l.cfg.Exclusive,
 		IdleTimeoutMS: l.cfg.IdleTimeout.Milliseconds(), GameTokenBudget: l.cfg.GameTokenBudget,
-		Coach: !l.cfg.NoCoach,
+		Coach: !l.cfg.NoCoach, SpendLimitUSD: l.cfg.MaxSpendPerDayUSD,
 	}
 	for _, m := range l.models {
 		info.Models = append(info.Models, ModelInfo{ID: m.ID, Label: m.Label, Model: m.Agent.Model, Provider: m.provider})
@@ -373,7 +394,13 @@ func (l *Live) Start(o StartOptions) (*Session, error) {
 		return nil, ErrGameInProgress
 	}
 	l.mu.Lock()
-	err := l.rateLimit()
+	var err error
+	if !vsEngine { // Stockfish calls no model, so the spend limit never refuses it
+		err = l.spendLimit()
+	}
+	if err == nil {
+		err = l.rateLimit()
+	}
 	l.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -407,11 +434,12 @@ func (l *Live) Start(o StartOptions) (*Session, error) {
 	l.seq++
 	seq := l.seq
 	l.starts = append(l.starts, l.now())
+	l.saveLimits()
 	l.mu.Unlock()
 
 	started := time.Now().UTC()
 	s := &Session{
-		ID:         fmt.Sprintf("h%s-%04d", started.Format("20060102T150405"), seq),
+		ID:         newSessionID(started, seq),
 		live:       l,
 		humanColor: humanColor,
 		human:      NewHumanOpponent(),
@@ -538,6 +566,9 @@ func (s *Session) moveTimeoutMS() int64 {
 	}
 	return s.live.cfg.MoveTimeout.Milliseconds()
 }
+
+// Player is the label of who started the game ("" on a laptop).
+func (s *Session) Player() string { return s.player }
 
 // Submit plays the human's move. It is rejected, and the game keeps waiting,
 // if it is not the human's turn or the move is illegal.
@@ -669,6 +700,7 @@ func (s *Session) run(ctx context.Context, seq int) {
 				decided: func(d decision) {
 					st := d.Stats
 					s.addTokens(st.InputTokens + st.OutputTokens)
+					l.addSpend(s.model.Price, st.InputTokens, st.OutputTokens)
 					s.emit("agent_moved", map[string]any{
 						"ply": d.Ply, "move_number": d.MoveNumber, "color": d.Color,
 						"san": d.SAN, "uci": d.UCI, "fen_after": d.FENAfter, "trace_id": d.TraceID,
@@ -872,4 +904,15 @@ func (s *Session) run(ctx context.Context, seq int) {
 	s.emit("game_saved", map[string]any{
 		"game_id": s.ID, "saved": saved, "blunders": res.Blunders, "mistakes": res.Mistakes,
 	})
+}
+
+// newSessionID returns "h<UTC timestamp>-<seq>-<64 random bits as hex>". The
+// readable prefix is for humans; the random suffix makes the ID unguessable,
+// since anyone holding it may act on the session.
+func newSessionID(started time.Time, seq int) string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(fmt.Sprintf("crypto/rand: %v", err))
+	}
+	return fmt.Sprintf("h%s-%04d-%s", started.Format("20060102T150405"), seq, hex.EncodeToString(b[:]))
 }

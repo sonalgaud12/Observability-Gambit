@@ -16,12 +16,15 @@ import (
 
 // Human-mode API. A game is a session; the UI follows its event log.
 //
-//	POST /api/live/new      {human_color?, script?, model?}  start a game ("model":"stockfish" plays Stockfish instead of an AI model, when the server offers it) (409 if the server is exclusive and one is running; 429 over the game limits)
+//	POST /api/live/new      {human_color?, script?, model?}  start a game ("model":"stockfish" plays Stockfish instead of an AI model, when the server offers it) (409 if the server is exclusive and one is running; 429 over the game limits or the daily spend limit)
 //	POST /api/live/move     {id, move}               play the human's move (UCI "e2e4"/"e7e8q" or SAN)
 //	POST /api/live/resign   {id}
 //	POST /api/live/coach    {id, ply}                "Ask the coach why" on any move; the answer is a coach_comment event (404 off/unknown move, 409 not graded yet or budget used, 429 busy)
 //	GET  /api/live/events   ?id=                     server-sent events; resumes from Last-Event-ID
 //	GET  /api/live/state    ?id=                     the whole event log as JSON
+//
+// With the login gate on, move, resign and coach answer 403 to anyone but the
+// player who started the game (the same passcode label, or "public").
 func (s *server) liveRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/live/new", s.private(s.post(s.liveNew)))
 	mux.HandleFunc("/api/live/move", s.private(s.post(s.liveMove)))
@@ -97,9 +100,8 @@ func (s *server) liveNew(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
-	player := playerLabel(r.Header.Get(UserHeader))
 	sess, err := s.opts.Live.Start(game.StartOptions{
-		HumanColor: req.HumanColor, Script: req.Script, Model: req.Model, Player: player,
+		HumanColor: req.HumanColor, Script: req.Script, Model: req.Model, Player: s.playerFor(r),
 	})
 	switch {
 	case errors.Is(err, game.ErrGameInProgress):
@@ -110,6 +112,15 @@ func (s *server) liveNew(w http.ResponseWriter, r *http.Request) {
 		var rl *game.RateLimitError
 		if errors.As(err, &rl) {
 			secs = int(math.Ceil(rl.RetryAfter.Seconds()))
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		fail(w, http.StatusTooManyRequests, err.Error())
+		return
+	case errors.Is(err, game.ErrSpendLimit):
+		secs := 3600
+		var sl *game.SpendLimitError
+		if errors.As(err, &sl) {
+			secs = int(math.Ceil(sl.RetryAfter.Seconds()))
 		}
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 		fail(w, http.StatusTooManyRequests, err.Error())
@@ -133,9 +144,8 @@ func (s *server) liveMove(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
-	sess := s.opts.Live.Session(req.ID)
+	sess := s.ownSession(w, r, req.ID)
 	if sess == nil {
-		fail(w, http.StatusNotFound, "unknown game")
 		return
 	}
 	played, err := sess.Submit(req.Move)
@@ -160,9 +170,8 @@ func (s *server) liveCoach(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
-	sess := s.opts.Live.Session(req.ID)
+	sess := s.ownSession(w, r, req.ID)
 	if sess == nil {
-		fail(w, http.StatusNotFound, "unknown game")
 		return
 	}
 	switch err := sess.AskCoach(req.Ply); {
@@ -188,13 +197,27 @@ func (s *server) liveResign(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
-	sess := s.opts.Live.Session(req.ID)
+	sess := s.ownSession(w, r, req.ID)
 	if sess == nil {
-		fail(w, http.StatusNotFound, "unknown game")
 		return
 	}
 	sess.Resign()
 	writeJSON(w, map[string]any{"ok": true})
+}
+
+// ownSession is the game a move, resignation or coach request is for, if this
+// request may play in it; otherwise it answers 404 or 403 and returns nil.
+func (s *server) ownSession(w http.ResponseWriter, r *http.Request, id string) *game.Session {
+	sess := s.opts.Live.Session(id)
+	if sess == nil {
+		fail(w, http.StatusNotFound, "unknown game")
+		return nil
+	}
+	if !s.mayPlayAs(r, sess.Player()) {
+		fail(w, http.StatusForbidden, "this game was started by another player: you can watch it, not play in it")
+		return nil
+	}
+	return sess
 }
 
 func (s *server) liveState(w http.ResponseWriter, r *http.Request) {
