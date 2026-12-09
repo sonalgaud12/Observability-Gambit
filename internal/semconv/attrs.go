@@ -148,9 +148,10 @@ const (
 	// confused with real-model results in a backend.
 	GambitMock = attribute.Key("gambit.llm.mock")
 
-	// GambitEffort is a resource attribute: the run's reasoning effort (the
-	// --effort flag), so traces and metrics can be grouped by it. Absent when
-	// the model's default is used.
+	// GambitEffort is a resource attribute: the reasoning effort the models
+	// actually run at (--effort, or a preset's own), so traces and metrics can
+	// be grouped by it. Absent when no effort applies (mock, model default, or
+	// --models presets that differ).
 	GambitEffort = attribute.Key("gambit.effort")
 	// How the run was played. Absent for the usual agent-vs-Stockfish games;
 	// "human" when a person played the other side from the stage UI, so
