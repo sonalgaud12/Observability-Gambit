@@ -179,3 +179,13 @@ func TestMoveTimeoutFollowsClaudeEffort(t *testing.T) {
 		}
 	}
 }
+
+func TestResourceAttrsRecordEffort(t *testing.T) {
+	if got := newFlags(t).resourceAttrs(); len(got) != 0 {
+		t.Errorf("no --effort: resource attrs = %v, want none", got)
+	}
+	got := newFlags(t, "--effort", "high").resourceAttrs()
+	if len(got) != 1 || string(got[0].Key) != "gambit.effort" || got[0].Value.AsString() != "high" {
+		t.Errorf("--effort high: resource attrs = %v", got)
+	}
+}

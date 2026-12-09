@@ -244,6 +244,8 @@ It does three things on the Cloud copy only:
 - Adds `gambit.run` and `gambit.model` resource attributes (from `GAMBIT_RUN`
   and `GAMBIT_MODEL`, defaulting to `local` and `unknown`) so dashboards can tell
   runs apart.
+- The game itself adds a `gambit.effort` resource attribute when `--effort` (or
+  `GAMBIT_EFFORT`) is set, so traces and metrics can be grouped by reasoning effort.
 
 If any of the three required settings is missing, `make up-cloud` stops with an
 error rather than starting a Collector that quietly drops spans. If the

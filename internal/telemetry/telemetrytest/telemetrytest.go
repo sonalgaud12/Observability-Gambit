@@ -102,6 +102,7 @@ type Event struct {
 	Severity log.Severity
 	TraceID  trace.TraceID
 	SpanID   trace.SpanID
+	Body     string
 	Attrs    map[string]log.Value
 }
 
@@ -130,7 +131,7 @@ func (s *logStore) Export(_ context.Context, records []sdklog.Record) error {
 		rec := &records[i]
 		e := Event{
 			Name: rec.EventName(), Severity: rec.Severity(),
-			TraceID: rec.TraceID(), SpanID: rec.SpanID(),
+			TraceID: rec.TraceID(), SpanID: rec.SpanID(), Body: rec.Body().AsString(),
 			Attrs: map[string]log.Value{},
 		}
 		rec.WalkAttributes(func(kv log.KeyValue) bool {

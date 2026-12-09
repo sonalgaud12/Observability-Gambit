@@ -147,6 +147,11 @@ const (
 	// Marks traces produced by the offline mock model, so they can never be
 	// confused with real-model results in a backend.
 	GambitMock = attribute.Key("gambit.llm.mock")
+
+	// GambitEffort is a resource attribute: the run's reasoning effort (the
+	// --effort flag), so traces and metrics can be grouped by it. Absent when
+	// the model's default is used.
+	GambitEffort = attribute.Key("gambit.effort")
 	// How the run was played. Absent for the usual agent-vs-Stockfish games;
 	// "human" when a person played the other side from the stage UI, so
 	// queries and dashboards can include or exclude those games.

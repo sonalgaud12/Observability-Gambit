@@ -262,13 +262,18 @@ func (m *modelFlags) check() error {
 	return nil
 }
 
-// resourceAttrs marks the whole process as mock when the mock model is used.
+// resourceAttrs marks the whole process as mock when the mock model is used,
+// and records the run's reasoning effort when --effort is set.
 func (m *modelFlags) resourceAttrs() []attribute.KeyValue {
-	if !*m.mock {
-		return nil
+	var attrs []attribute.KeyValue
+	if *m.effort != "" {
+		attrs = append(attrs, sc.GambitEffort.String(*m.effort))
 	}
-	log.Print("MOCK MODE: telemetry and blunders share a hidden cause by design. Rehearsal only.")
-	return []attribute.KeyValue{sc.GambitMock.Bool(true)}
+	if *m.mock {
+		log.Print("MOCK MODE: telemetry and blunders share a hidden cause by design. Rehearsal only.")
+		attrs = append(attrs, sc.GambitMock.Bool(true))
+	}
+	return attrs
 }
 
 func (m *modelFlags) providerName() string {
