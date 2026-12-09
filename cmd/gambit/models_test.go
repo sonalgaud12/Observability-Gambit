@@ -212,3 +212,32 @@ func TestResourceAttrsRecordEffort(t *testing.T) {
 		t.Errorf("presets agreeing on low: gambit.effort = %q, want low", got)
 	}
 }
+
+// Every real model carries its list price, so the daily spend limit counts
+// it; the offline mock costs nothing, so a rehearsal never uses the budget.
+func TestModelChoicesCarryTheirPrice(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test-openai")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-test-anthropic")
+	real, err := newFlags(t).modelChoices([]string{"haiku-5.5", "luna-6"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range real {
+		if c.Price.InputPerMTok <= 0 || c.Price.OutputPerMTok <= c.Price.InputPerMTok {
+			t.Errorf("%s: price %+v, want a positive input rate and a higher output rate", c.ID, c.Price)
+		}
+		// One measured Haiku move (1,720 in, 1,899 out) costs about a tenth of a cent.
+		if got := c.Price.Cost(1720, 1899); got < 0.0005 || got > 0.005 {
+			t.Errorf("%s: one move costs $%.5f, want about $0.001", c.ID, got)
+		}
+	}
+	mock, err := newFlags(t, "--mock").modelChoices([]string{"haiku-5.5", "luna-6"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range mock {
+		if c.Price.Cost(1e6, 1e6) != 0 {
+			t.Errorf("%s in mock mode costs %+v", c.ID, c.Price)
+		}
+	}
+}
