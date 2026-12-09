@@ -88,7 +88,7 @@ ENV
 if [[ "$FARO_URL" =~ ^https://[A-Za-z0-9./_-]+$ ]]; then echo "GAMBIT_FARO_URL=$FARO_URL" >>"$env_new"; fi
 chmod 0644 "$env_new"
 mv -f "$env_new" /etc/gambit/gambit.env
-echo "startup: limits in /etc/gambit/gambit.env:" $(grep -E '^GAMBIT_(MAX_|PUBLIC_PLAY)' /etc/gambit/gambit.env || echo "none set, compose defaults apply")
+echo "startup: limits in /etc/gambit/gambit.env:" "$(grep -E '^GAMBIT_(MAX_|PUBLIC_PLAY)' /etc/gambit/gambit.env | tr '\n' ' ' || true)"
 
 # --- the service ---
 install -m 0644 /opt/gambit/deploy/gcp/gambit.service /etc/systemd/system/gambit.service

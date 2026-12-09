@@ -481,9 +481,8 @@ What public play would still need (not done here): a concurrency story (the
 server runs one game at a time: a new game starts over the running one, or is
 refused with `--exclusive`; many players at once would need one grader per game
 or a pool), rate limits that suit a free opponent (the
-per-hour and per-day caps count every game start), a decision on whether the
-Stockfish option should be reachable without a login (it is behind the same
-passcode gate as everything in human mode), and a way for the deck to separate
+per-hour and per-day caps count every game start; the spend limit does not
+cover Stockfish games), and a way for the deck to separate
 Stockfish games' traces if it wants to show them.
 
 ### On stage
