@@ -2,6 +2,8 @@ package game
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -437,7 +439,7 @@ func (l *Live) Start(o StartOptions) (*Session, error) {
 
 	started := time.Now().UTC()
 	s := &Session{
-		ID:         fmt.Sprintf("h%s-%04d", started.Format("20060102T150405"), seq),
+		ID:         newSessionID(started, seq),
 		live:       l,
 		humanColor: humanColor,
 		human:      NewHumanOpponent(),
@@ -902,4 +904,15 @@ func (s *Session) run(ctx context.Context, seq int) {
 	s.emit("game_saved", map[string]any{
 		"game_id": s.ID, "saved": saved, "blunders": res.Blunders, "mistakes": res.Mistakes,
 	})
+}
+
+// newSessionID returns "h<UTC timestamp>-<seq>-<64 random bits as hex>". The
+// readable prefix is for humans; the random suffix makes the ID unguessable,
+// since anyone holding it may act on the session.
+func newSessionID(started time.Time, seq int) string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(fmt.Sprintf("crypto/rand: %v", err))
+	}
+	return fmt.Sprintf("h%s-%04d-%s", started.Format("20060102T150405"), seq, hex.EncodeToString(b[:]))
 }
