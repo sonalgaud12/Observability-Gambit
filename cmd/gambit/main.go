@@ -262,13 +262,41 @@ func (m *modelFlags) check() error {
 	return nil
 }
 
-// resourceAttrs marks the whole process as mock when the mock model is used.
-func (m *modelFlags) resourceAttrs() []attribute.KeyValue {
-	if !*m.mock {
-		return nil
+// resourceAttrs marks the whole process as mock when the mock model is used,
+// and records the effort the models actually run at (see effectiveEffort).
+// ids are the --models presets offered, if any.
+func (m *modelFlags) resourceAttrs(ids []string) []attribute.KeyValue {
+	var attrs []attribute.KeyValue
+	if e := m.effectiveEffort(ids); e != "" {
+		attrs = append(attrs, sc.GambitEffort.String(e))
 	}
-	log.Print("MOCK MODE: telemetry and blunders share a hidden cause by design. Rehearsal only.")
-	return []attribute.KeyValue{sc.GambitMock.Bool(true)}
+	if *m.mock {
+		log.Print("MOCK MODE: telemetry and blunders share a hidden cause by design. Rehearsal only.")
+		attrs = append(attrs, sc.GambitMock.Bool(true))
+	}
+	return attrs
+}
+
+// effectiveEffort is the reasoning effort the models really run at: --effort,
+// except that a Responses preset (GPT-6 Luna) keeps its own, and the mock
+// ignores it. It is "" when no effort applies or the offered presets differ,
+// since one process-wide attribute cannot describe both.
+func (m *modelFlags) effectiveEffort(ids []string) string {
+	if *m.mock {
+		return ""
+	}
+	if len(ids) == 0 {
+		return *m.effort
+	}
+	var effort string
+	for i, id := range ids {
+		e := m.presetEffort(presets[id])
+		if i > 0 && e != effort {
+			return ""
+		}
+		effort = e
+	}
+	return effort
 }
 
 func (m *modelFlags) providerName() string {
@@ -345,7 +373,7 @@ func play(args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	flush, err := setupTelemetry(ctx, m.resourceAttrs())
+	flush, err := setupTelemetry(ctx, m.resourceAttrs(nil))
 	if err != nil {
 		return err
 	}
@@ -447,7 +475,7 @@ func serve(args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	flush, err := setupTelemetry(ctx, m.resourceAttrs())
+	flush, err := setupTelemetry(ctx, m.resourceAttrs(ids))
 	if err != nil {
 		return err
 	}

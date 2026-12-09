@@ -175,13 +175,26 @@ func (g *GenAI) ToolDone(ctx context.Context, toolName, toolType, agentName, err
 // trace.ContextWithSpanContext). A conversation id set with
 // WithConversationID is added as gen_ai.conversation.id.
 func (g *GenAI) Event(ctx context.Context, name string, sev log.Severity, attrs ...attribute.KeyValue) {
-	g.EventStructured(ctx, name, sev, attrs, nil)
+	g.emit(ctx, name, sev, "", attrs, nil)
+}
+
+// EventWithBody is Event with a human-readable log body, so a log viewer shows
+// that text instead of an empty line (the SDK writes none otherwise).
+func (g *GenAI) EventWithBody(ctx context.Context, name string, sev log.Severity, body string, attrs ...attribute.KeyValue) {
+	g.emit(ctx, name, sev, body, attrs, nil)
 }
 
 // EventStructured is Event with extra attributes that carry structured values
 // (maps and slices), such as gen_ai.input.messages.
 func (g *GenAI) EventStructured(ctx context.Context, name string, sev log.Severity, attrs []attribute.KeyValue, structured []log.KeyValue) {
+	g.emit(ctx, name, sev, "", attrs, structured)
+}
+
+func (g *GenAI) emit(ctx context.Context, name string, sev log.Severity, body string, attrs []attribute.KeyValue, structured []log.KeyValue) {
 	var r log.Record
+	if body != "" {
+		r.SetBody(log.StringValue(body))
+	}
 	r.SetEventName(name)
 	r.SetTimestamp(time.Now())
 	r.SetSeverity(sev)

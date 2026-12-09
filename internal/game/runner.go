@@ -646,13 +646,14 @@ func (pm *pendingMove) emitEvaluation(gr Grade) {
 	if !pm.agent.IsValid() {
 		return
 	}
+	explanation := fmt.Sprintf(
+		"Played %s; Stockfish's best was %s at depth %d. Centipawn loss %d, winning chances dropped by %.3f.",
+		pm.san, gr.BestMove, pm.p.cfg.GraderDepth, gr.CPLoss, gr.WinChanceDrop)
 	attrs := []attribute.KeyValue{
 		sc.GenAIEvaluationName.String(EvaluationName),
 		sc.GenAIEvaluationScoreValue.Float64(gr.WinChanceDrop),
 		sc.GenAIEvaluationScoreLabel.String(gr.Class),
-		sc.GenAIEvaluationExplanation.String(fmt.Sprintf(
-			"Played %s; Stockfish's best was %s at depth %d. Centipawn loss %d, winning chances dropped by %.3f.",
-			pm.san, gr.BestMove, pm.p.cfg.GraderDepth, gr.CPLoss, gr.WinChanceDrop)),
+		sc.GenAIEvaluationExplanation.String(explanation),
 		// Our own keys, so the event can be read without joining back to the trace.
 		sc.ChessGameID.String(pm.gameID),
 		sc.ChessPly.Int(pm.ply),
@@ -666,7 +667,8 @@ func (pm *pendingMove) emitEvaluation(gr Grade) {
 		attrs = append(attrs, sc.ChessFallback.Bool(true))
 	}
 	ctx := trace.ContextWithSpanContext(pm.ctx, pm.agent)
-	pm.p.genai.Event(ctx, sc.EventEvaluationResult, otellog.SeverityInfo, attrs...)
+	// The body repeats the explanation so a log viewer shows text, not an empty line.
+	pm.p.genai.EventWithBody(ctx, sc.EventEvaluationResult, otellog.SeverityInfo, explanation, attrs...)
 }
 
 // emitMoveLog writes the small chess.move log record that lets a watcher spot

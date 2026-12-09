@@ -66,6 +66,9 @@ func TestGradeIsAnEvaluationResultEvent(t *testing.T) {
 	if expl := e.Attrs["gen_ai.evaluation.explanation"].AsString(); !strings.Contains(expl, "best was d4") || !strings.Contains(expl, "depth 12") {
 		t.Errorf("explanation = %q", expl)
 	}
+	if want := e.Attrs["gen_ai.evaluation.explanation"].AsString(); e.Body != want {
+		t.Errorf("event body = %q, want the explanation %q", e.Body, want)
+	}
 
 	a := rec.SpanAttrs("invoke_agent " + agent.Name)[0]
 	if a["gambit.agent.version"].AsString() != agent.Version || a["gen_ai.agent.description"].AsString() != agent.Description {

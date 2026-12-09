@@ -80,6 +80,15 @@ func knownPresets() string {
 	return "haiku-5.5, luna-6"
 }
 
+// presetEffort is the effort a preset runs at: --effort tunes the Claude
+// options, while a Responses preset such as GPT-6 Luna keeps its own.
+func (m *modelFlags) presetEffort(p preset) string {
+	if !p.Responses && p.Provider == "anthropic" && *m.effort != "" {
+		return *m.effort
+	}
+	return p.Effort
+}
+
 // modelChoices builds the live allow-list. In mock mode every choice uses the
 // offline mock and is named "mock-<model id>", so the model on the trace still
 // shows which option the player picked and can never pass for a real result.
@@ -108,11 +117,7 @@ func (m *modelFlags) modelChoices(ids []string) ([]game.ModelChoice, error) {
 					return llm.Instrument(mm)
 				}
 				if p.Provider == "anthropic" {
-					effort := p.Effort
-					if *m.effort != "" { // --effort tunes the Claude options; GPT-6 Luna keeps its own
-						effort = *m.effort
-					}
-					return llm.Instrument(newClient(p.Provider, p.BaseURL, key, effort, *m.llmTimeout))
+					return llm.Instrument(newClient(p.Provider, p.BaseURL, key, m.presetEffort(p), *m.llmTimeout))
 				}
 				if p.Responses {
 					return llm.Instrument(newClient("openai-responses", p.BaseURL, key, p.Effort, *m.llmTimeout))

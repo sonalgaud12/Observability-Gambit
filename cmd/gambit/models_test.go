@@ -179,3 +179,36 @@ func TestMoveTimeoutFollowsClaudeEffort(t *testing.T) {
 		}
 	}
 }
+
+func TestResourceAttrsRecordEffort(t *testing.T) {
+	if got := newFlags(t).resourceAttrs(nil); len(got) != 0 {
+		t.Errorf("no --effort: resource attrs = %v, want none", got)
+	}
+	got := newFlags(t, "--effort", "high").resourceAttrs(nil)
+	if len(got) != 1 || string(got[0].Key) != "gambit.effort" || got[0].Value.AsString() != "high" {
+		t.Errorf("--effort high: resource attrs = %v", got)
+	}
+	if got := newFlags(t, "--effort", "high", "--mock").resourceAttrs(nil); len(got) != 1 {
+		t.Errorf("mock with --effort: resource attrs = %v, want only the mock marker", got)
+	}
+	attr := func(ids []string, args ...string) string {
+		for _, kv := range newFlags(t, args...).resourceAttrs(ids) {
+			if string(kv.Key) == "gambit.effort" {
+				return kv.Value.AsString()
+			}
+		}
+		return ""
+	}
+	if got := attr([]string{"luna-6"}, "--effort", "high"); got != "low" {
+		t.Errorf("luna-6 with --effort high: gambit.effort = %q, want its fixed low", got)
+	}
+	if got := attr([]string{"haiku-5.5"}, "--effort", "high"); got != "high" {
+		t.Errorf("haiku-5.5 with --effort high: gambit.effort = %q, want high", got)
+	}
+	if got := attr([]string{"haiku-5.5", "luna-6"}, "--effort", "high"); got != "" {
+		t.Errorf("mixed presets: gambit.effort = %q, want none", got)
+	}
+	if got := attr([]string{"haiku-5.5", "luna-6"}, "--effort", "low"); got != "low" {
+		t.Errorf("presets agreeing on low: gambit.effort = %q, want low", got)
+	}
+}
