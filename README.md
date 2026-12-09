@@ -327,11 +327,12 @@ Every state is a URL (`?game=…&ply=…`), so you can bookmark exact moments.
 
 ## Public tier and login (shared deployment)
 
-The deployed site has a public part anyone can open, and a passcode-only part:
+The deployed site has a public part anyone can open, a human-mode part (it spends model tokens) that is
+open to anyone only with `--public-play`, and a passcode-only part:
 
-| Public (no login, no model call) | Passcode only (can spend model tokens) |
-|---|---|
-| `/` landing, `/tutorial.html` (EN/JA), `/replay.html` (a curated set of recorded games), `/results.html`, `/login.html`, static files, `GET /api/config`, `/api/games`, `/api/game` | `/live.html`, `/api/live/*` (play, the coach), and every path not listed as public |
+| Public (no login, no model call) | Human mode: public with `--public-play`, else passcode only | Passcode only |
+|---|---|---|
+| `/` landing, `/tutorial.html` (EN/JA), `/replay.html` (a curated set of recorded games), `/results.html`, `/login.html`, static files, `GET /api/config`, `/api/games`, `/api/game` | `/live.html`, `/api/live/*` (play, the coach) | `/login`, the dashboards (`dash.<domain>`), the full game list, and every path not listed |
 
 Two layers enforce it, both default-deny. Caddy (`deploy/gcp/Caddyfile`) asks for the passcode on every
 path that is not on its allowlist, and sets `X-Gambit-User` to the passcode's name. The game server,
@@ -339,6 +340,14 @@ started with `--require-login` (`internal/web/auth.go`), refuses the same paths 
 a request that somehow skipped the proxy still gets 401, and a route added later is private until it is
 added to `publicPaths`. Passcodes cannot be requested: the owner adds them with
 `deploy/gcp/rotate-passcode.sh`, and the login page says so.
+
+With `--public-play` (the deployment's default, `GAMBIT_PUBLIC_PLAY`) anyone may play the agent without a
+passcode. Caddy lets the human-mode paths through without one, and the game server labels such a game
+`gambit.player.label = "public"`; a request that carries a passcode is still checked and keeps its own label
+(the name `public` is reserved, so it always means "anyone"). Only the player who started a game may move,
+resign or ask the coach in it (HTTP 403 for anyone else); anyone with its ID may watch. A public player still
+sees only the curated recorded games and gets no trace links (Grafana stays behind the passcode). Pair it with
+the game limits below: they are what bounds the spend.
 
 `--public-data DIR` is a read-only folder of curated games (`deploy/public-data`: `games.jsonl`,
 `moves.jsonl`, `model.json`). An anonymous visitor sees only those games. Games in `--data`, which include
@@ -399,6 +408,9 @@ flags. All are off by default, so on a laptop nothing changes:
 | `--models haiku-5.5,luna-6` | Offer exactly these models; the player picks one per game on the start screen. The first is the default (`--default-model`). Each needs its key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) and replaces `--agent-model`, `--base-url`, `--provider`. `haiku-5.5` uses the native Anthropic client and `luna-6` the native OpenAI Responses client (effort `low`), so both show reasoning. |
 | `--exclusive` | A new game while one is running gets HTTP 409 instead of abandoning it. |
 | `--max-games-per-hour`, `--max-games-per-day` | Cap game starts; beyond it HTTP 429 with a `Retry-After` header. |
+| `--max-spend-per-day` | Refuse new AI games (HTTP 429, `Retry-After` until 00:00 UTC) once today's estimated model spend, in US dollars, reaches this. Each agent move and coach call is priced from its token counts at the model's list price (`cmd/gambit/models.go`). A game already running goes on (its token budget still bounds it), and Stockfish games stay open. An estimate and a safety net under the provider-side limits, not the bill. |
+| `--limits-file` | Keep the game-start counts and today's spend in this JSON file, so restarting the server does not reset the caps. |
+| `--public-play` | With `--require-login`: anyone may play the agent without a passcode, labelled `public` (see "Public tier and login"). |
 | `--idle-timeout` | End a game whose human has not moved for this long. |
 | `--game-token-budget` | End a game once the agent used this many input+output tokens. The coach has its own allowance of half that, counted apart, so it never ends a game. |
 | `--no-coach` | Turn the coach off. |

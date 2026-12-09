@@ -6,9 +6,15 @@
 #
 #   gambit-domain, gambit-repo, gambit-ref, grafana-cloud-endpoint, grafana-cloud-instance-id
 #
-# Optional attributes (absent means the compose defaults apply):
+# Optional attributes:
 #
-#   gambit-max-games-per-hour, gambit-max-games-per-day, gambit-faro-url
+#   gambit-max-games-per-hour, gambit-max-games-per-day, gambit-max-spend-per-day,
+#   gambit-public-play, gambit-faro-url
+#
+# The game limits (the first four) are kept across boots and redeploys: an
+# attribute that is set wins; one that is not set keeps the value the env file
+# already had (limits-env.sh); only when neither exists do the compose defaults
+# in docker-compose.prod.yaml apply.
 #
 # Secrets are NOT here: fetch-secrets.sh reads them from Secret Manager when the
 # gambit service starts.
@@ -25,6 +31,8 @@ GC_INSTANCE="$(md grafana-cloud-instance-id)"
 md_opt() { md "$1" 2>/dev/null || true; }
 MAX_PER_HOUR="$(md_opt gambit-max-games-per-hour)"
 MAX_PER_DAY="$(md_opt gambit-max-games-per-day)"
+MAX_SPEND="$(md_opt gambit-max-spend-per-day)"
+PUBLIC_PLAY="$(md_opt gambit-public-play)"
 FARO_URL="$(md_opt gambit-faro-url)"
 
 # --- Docker (from Docker's apt repository: compose v2 with `!override` support) ---
@@ -59,24 +67,28 @@ git -C /opt/gambit fetch --tags --quiet origin || echo "startup: fetch failed, k
 git -C /opt/gambit checkout --quiet --detach "$REF"
 
 # --- non-secret settings ---
+# Written to a new file and moved into place, so the old one can still be read for
+# the limits below and a failure never leaves half a file.
 install -d -m 0755 /etc/gambit
-cat >/etc/gambit/gambit.env <<ENV
+env_new="$(mktemp /etc/gambit/.gambit.env.XXXXXX)"
+cat >"$env_new" <<ENV
 GAMBIT_DOMAIN=$DOMAIN
 GRAFANA_CLOUD_OTLP_ENDPOINT=$GC_ENDPOINT
 GRAFANA_CLOUD_INSTANCE_ID=$GC_INSTANCE
 GAMBIT_RUN=cloud
 ENV
-# Caps are written only when set, so an unset attribute keeps the compose default.
-# They must be plain integers (0 = no cap): the file is read by systemd and compose.
-for pair in "GAMBIT_MAX_GAMES_PER_HOUR=$MAX_PER_HOUR" "GAMBIT_MAX_GAMES_PER_DAY=$MAX_PER_DAY"; do
-  [ -n "${pair#*=}" ] || continue
-  [[ "${pair#*=}" =~ ^[0-9]+$ ]] || { echo "startup: ignoring non-numeric ${pair%%=*}"; continue; }
-  echo "$pair" >>/etc/gambit/gambit.env
-done
+# The game limits: metadata, else the value already in the env file, else the compose
+# default. limits-env.sh validates each one (the file is read by systemd and compose).
+/opt/gambit/deploy/gcp/limits-env.sh /etc/gambit/gambit.env \
+  "GAMBIT_MAX_GAMES_PER_HOUR=$MAX_PER_HOUR" "GAMBIT_MAX_GAMES_PER_DAY=$MAX_PER_DAY" \
+  "GAMBIT_MAX_SPEND_PER_DAY=$MAX_SPEND" "GAMBIT_PUBLIC_PLAY=$PUBLIC_PLAY" >>"$env_new"
 
 # The Faro collector URL is public by design (every page load shows it), so metadata is fine.
 # Only a plain https URL is accepted: the file is read by systemd and compose.
-if [[ "$FARO_URL" =~ ^https://[A-Za-z0-9./_-]+$ ]]; then echo "GAMBIT_FARO_URL=$FARO_URL" >>/etc/gambit/gambit.env; fi
+if [[ "$FARO_URL" =~ ^https://[A-Za-z0-9./_-]+$ ]]; then echo "GAMBIT_FARO_URL=$FARO_URL" >>"$env_new"; fi
+chmod 0644 "$env_new"
+mv -f "$env_new" /etc/gambit/gambit.env
+echo "startup: limits in /etc/gambit/gambit.env:" $(grep -E '^GAMBIT_(MAX_|PUBLIC_PLAY)' /etc/gambit/gambit.env || echo "none set, compose defaults apply")
 
 # --- the service ---
 install -m 0644 /opt/gambit/deploy/gcp/gambit.service /etc/systemd/system/gambit.service

@@ -292,6 +292,7 @@ func (s *Session) runCoach(ply int, kind string, f plyFacts, explicit bool, rese
 
 	text, st, err := s.askCoachModel(ctx, ply, kind, f)
 	s.coachSettle(reserved, st.in+st.out)
+	s.live.addSpend(s.model.Price, st.in, st.out)
 	if err != nil {
 		// A failed comment is simply absent; a failed "why" says so, once.
 		reason := "error"

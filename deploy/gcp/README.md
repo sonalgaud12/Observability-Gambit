@@ -1,7 +1,7 @@
 # Deploy the Observability Gambit to the cloud
 
-One small VM on Google Cloud runs the whole game for people with a link and a
-passcode: the game server (`gambit serve --live`, Stockfish inside), the open-source
+One small VM on Google Cloud runs the whole game for anyone with the link (and,
+with a passcode, under their own name): the game server (`gambit serve --live`, Stockfish inside), the open-source
 observability stack (Collector, Tempo, ClickHouse, Prometheus, Grafana), and Caddy
 for HTTPS and passcodes. The Collector also sends every trace to the shared Grafana
 Cloud stack (the same route as `make up-cloud`).
@@ -9,7 +9,8 @@ Cloud stack (the same route as `make up-cloud`).
 ```
 Internet ─443─▶ Caddy (Let's Encrypt, passcodes for everything not on its public allowlist)
                   ├─ gambit.example.org        ─▶ gambit:8080   public pages + recorded games (no login);
-                  │                                             human mode and the coach (passcode)
+                  │                                             human mode and the coach (anyone with
+                  │                                             GAMBIT_PUBLIC_PLAY, else passcode)
                   ├─ dash.gambit.example.org   ─▶ grafana:3000  dashboards and the "Open trace" links
                   │                                             (Explore on the Tempo datasource)
                   └─ /healthz on the first host: no passcode (uptime check)
@@ -23,17 +24,26 @@ your shell, Secret Manager and DNS, never in this repository.
 ## Public and passcode-only
 
 One game server, one copy. What anyone can open without a login: the landing page, the tutorial,
-the recorded games (a curated set, `deploy/public-data`), the results page and the links. What needs a
-passcode: `/live.html`, `/api/live/*` and the coach, and any path nobody has listed. The check is made
-twice, by Caddy (`Caddyfile`: a `@public` and a `@data` allowlist, everything else behind `basic_auth`)
-and by the game server (`--require-login`: `internal/web/auth.go`, the same list, default deny).
+the recorded games (a curated set, `deploy/public-data`), the results page and the links; and, with
+public play on (`GAMBIT_PUBLIC_PLAY=true`, the default), human mode: `/live.html`, `/api/live/*` and the
+coach, labelled `public` in the traces. What needs a passcode: `/login`, the dashboards, the full game
+list and any path nobody has listed (and human mode, when public play is off). The check is made
+twice, by Caddy (`Caddyfile`: a `@public`, a `@data` and a `@play` block, everything else behind
+`basic_auth`) and by the game server (`--require-login` and `--public-play`: `internal/web/auth.go`,
+the same lists, default deny). On the human-mode paths Caddy checks a passcode when one is sent and
+lets a request without one through; the game server then decides, so turning public play off is one
+setting.
 
 * `/login` is behind the passcode; the login page's "Log in" button goes there, the browser asks for the
   name and passcode, and the server sends the person on. Nothing is stored by the site.
 * An anonymous visitor sees only the games in `deploy/public-data`. The games people played (labelled with
   the passcode name) are in `./data` and are shown only after login.
-* The spend limits stay as they are: they apply to passcode holders, since nobody else can start a game.
-  The provider spend limit is the backstop.
+* With public play, the game limits (see "Limits") are what bounds the spend: games per hour and per
+  day for everyone together, one game at a time, the token budget per game, and the daily spend
+  limit. The provider spend limit is the backstop.
+* Only the player who started a game can move, resign or ask the coach in it: a public player cannot
+  take over a passcode holder's game (HTTP 403). All public players share the label `public`, so they
+  are not told apart from each other.
 * Logs: Docker rotates container logs (10 MB x 3). Caddy logs requests (IP, path, browser) to stdout.
 * To change the public games, see `deploy/public-data/README.md`. The Anthropic and OpenAI terms on
   publishing model output should be checked by the owner before the games go live.
@@ -41,12 +51,17 @@ and by the game server (`--require-login`: `internal/web/auth.go`, the same list
 
 ## What players see
 
-* A link (`https://gambit.example.org/`, or `/login.html` to log in), then a username + passcode prompt.
+* A link (`https://gambit.example.org/`), and "Play the agent": no passcode needed with public play.
+  With a passcode (`/login.html`, then a username + passcode prompt) the games carry that name.
   Several passcodes can exist at once, each with a name (one per person or per
   audience). The name is the username.
 * A start screen with a model picker: **Claude Haiku 5.5** (default) or **GPT-6 Luna**.
 * One game at a time for the whole server. Someone who clicks "New game" while another
   game is running gets a polite refusal (HTTP 409), and the running game is untouched.
+* At a limit, "New game" shows why and when to come back (HTTP 429 with `Retry-After`), for example
+  `game limit reached: 40 games per day are allowed; try again in about 3h12m0s`, or, at the spend limit,
+  `today's AI budget is used up (the limit is $5.00 a day): new games against the AI start again at 00:00 UTC,
+  in about 5h0m0s; you can still play Stockfish`.
 
 ## Models
 
@@ -87,29 +102,52 @@ All set in `docker-compose.prod.yaml` from env vars, so a shared link cannot run
 
 | Setting | Default | Effect |
 |---|---|---|
-| `GAMBIT_MAX_GAMES_PER_HOUR` | 12 | more starts get HTTP 429 with the wait |
-| `GAMBIT_MAX_GAMES_PER_DAY` | 150 | same, rolling 24 h |
+| `GAMBIT_PUBLIC_PLAY` | true | anyone may play the agent without a passcode (label `public`); `false` = passcodes only |
+| `GAMBIT_MAX_GAMES_PER_HOUR` | 10 | more starts get HTTP 429 with the wait, so one burst cannot use the whole day |
+| `GAMBIT_MAX_GAMES_PER_DAY` | 40 | same, rolling 24 h, for everyone together |
+| `GAMBIT_MAX_SPEND_PER_DAY` | 5 | US dollars, estimated from each model call's tokens at list price; at the limit new AI games get HTTP 429 until 00:00 UTC (Stockfish stays open) |
 | `GAMBIT_IDLE_TIMEOUT` | 3m | a game whose human has not moved ends and frees the slot |
 | `GAMBIT_GAME_TOKEN_BUDGET` | 300000 | the game ends once the agent used this many tokens |
 | `--exclusive` (always on here) | | 409 instead of abandoning a running game |
 
-The two game caps survive reboots and redeploys: the startup script rewrites
-`/etc/gambit/gambit.env` each time, and takes them from instance metadata attributes
-`gambit-max-games-per-hour` and `gambit-max-games-per-day` (plain integers, `0` = no cap).
-An attribute that is not set keeps the default above. Do not edit the env file by hand; set
-the attributes, then re-run the startup script (or reboot):
+**Where the limits are set, and why they survive a redeploy or reboot.** The startup script
+rewrites `/etc/gambit/gambit.env` at every boot and every redeploy. For the four settings above it
+takes, in this order (`limits-env.sh`, tested by `limits_env_test.go`):
+
+1. the instance metadata attribute `gambit-max-games-per-hour`, `gambit-max-games-per-day`,
+   `gambit-max-spend-per-day` or `gambit-public-play`, when it is set;
+2. else the value the env file already had (so a hand edit is kept, not silently dropped);
+3. else nothing, and the default in the table applies (`docker-compose.prod.yaml`).
+
+Games per hour and per day are plain integers, the spend is dollars with up to two decimals (`0` = no
+cap for all three), public play is `true` or `false`; anything else is ignored with a line in the
+startup log. Metadata is the durable place: set the attributes, then re-run the startup script (or reboot):
 
 ```sh
 gcloud compute instances add-metadata <vm> --zone <zone> \
-  --metadata=gambit-max-games-per-day=60,gambit-max-games-per-hour=0
+  --metadata=gambit-max-games-per-day=40,gambit-max-games-per-hour=10,gambit-max-spend-per-day=5,gambit-public-play=true
 gcloud compute ssh <vm> --zone <zone> -- sudo google_metadata_script_runner startup
+```
+
+The counters behind the limits (recent game starts, today's estimated spend) are kept in
+`/opt/gambit/data/limits.json` (`--limits-file`, on the data bind mount), so restarting the game
+server or the VM does not reset them either. Deleting that file does.
+
+The VM runs the startup script stored in its metadata, not the one in the checkout, so after this
+version's first deploy update it once from the repo (it then reads `limits-env.sh` from the checkout):
+
+```sh
+gcloud compute instances add-metadata <vm> --zone <zone> --metadata-from-file=startup-script=deploy/gcp/startup-script.sh
 ```
 
 The pages' browser telemetry (Grafana Faro) is switched on by the metadata attribute `gambit-faro-url`, the app's collector URL from `gcx --context observabilitygambit frontend apps get gambit.gra.fan` (public by design; empty or absent = off).
 
 Also set a monthly spend cap on both provider accounts (the plan assumes about $50 a month on
-Anthropic): it is the backstop if everything else is wrong. Games on Haiku 5.5 cost about
-$0.04 each (measured in the 200-game run).
+Anthropic): it is the backstop if everything else is wrong, and exact where the game's own spend
+limit is an estimate (list price, this server's calls only, a move counted once the agent answered).
+Games on Haiku 5.5 cost about $0.04 each (measured in the 200-game run), so the $5 daily limit is
+about 100 to 150 games and the 40-games-a-day cap is normally reached first; the spend limit catches
+games that run long or use the whole token budget (worst case about $0.22 each).
 
 ## One-time setup
 
@@ -203,7 +241,8 @@ deploy/gcp/rotate-passcode.sh remove workshop-2 --apply
 Caddy: live in about ten seconds, no restart. Games already running keep going.
 
 **Attribution.** Caddy logs the username (`user_id`) with every request and sends it to the game as the
-`X-Gambit-User` header (always overwritten, a client cannot choose it). The game records it as
+`X-Gambit-User` header (always overwritten, a client cannot choose it). A game started without a
+passcode (public play) is labelled `public`; the name `public` cannot be used for a passcode. The game records it as
 `gambit.player.label` on the `chess.move` and `invoke_agent` spans of that player's games, and as
 `player` in `data/games.jsonl`. In Tempo (Grafana Explore) or Grafana Cloud filter by that attribute. The passcode itself
 is never logged or traced (Caddy redacts the `Authorization` header and strips it before proxying).
@@ -229,7 +268,7 @@ Caveats worth knowing: Tempo keeps traces on the `tempo` named volume, so trace 
 redeploys (`docker compose down -v` deletes the volume; a plain `down` does not).
 The links open the trace in Grafana Explore at `dash.<domain>` with a time window around the move,
 so the passcode that opens the game opens the trace. Every trace goes to Tempo (no sampling; the volume is a few hundred spans per game, well inside the
-VM's disk at the 150-games-a-day cap), and a trace link appears about 5 s after a move is graded. Prompt capture is on, so players' moves and the model's replies are stored on the VM
+VM's disk at the 40-games-a-day cap), and a trace link appears about 5 s after a move is graded. Prompt capture is on, so players' moves and the model's replies are stored on the VM
 and in Grafana Cloud: tell players.
 
 ## Test it on your laptop first
@@ -269,6 +308,7 @@ removing the passcodes is enough to close the link without deleting anything.
 | `fetch-secrets.sh`, `render-auth.sh` | Secret Manager to `/run` (tmpfs); passcodes to Caddy's bcrypt file |
 | `rotate-passcode.sh` | add, rotate, remove, list named passcodes |
 | `startup-script.sh` | idempotent VM bootstrap: Docker, Ops Agent, checkout at `REF` |
+| `limits-env.sh` | keeps the game limits in `/etc/gambit/gambit.env` across boots and redeploys (`limits_env_test.go`) |
 | `provision.sh` | the gcloud commands (dry run by default) |
 | `env.example` | placeholders for `.env.prod` |
 | `local-test.sh`, `e2e.py` | the laptop end-to-end test |

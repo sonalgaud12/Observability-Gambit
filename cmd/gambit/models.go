@@ -30,6 +30,10 @@ type preset struct {
 	// Responses selects OpenAI's native Responses API instead of Chat
 	// Completions, so the model's reasoning summary reaches the trace.
 	Responses bool
+
+	// Price is the list price the daily spend limit (--max-spend-per-day)
+	// estimates with. Check it against the provider's pricing page when it changes.
+	Price game.Price
 }
 
 // presets verified against the providers' documentation on 2026-11-17:
@@ -47,11 +51,13 @@ var presets = map[string]preset{
 	"haiku-5.5": {
 		Label: "Claude Haiku 5.5", Provider: "anthropic", BaseURL: "https://api.anthropic.com",
 		Model: "claude-haiku-5-5", KeyEnv: "ANTHROPIC_API_KEY", Temperature: -1, MaxTokens: 4096,
+		Price: game.Price{InputPerMTok: 0.10, OutputPerMTok: 0.50},
 	},
 	"luna-6": {
 		Label: "GPT-6 Luna", Provider: "openai", BaseURL: "https://api.openai.com/v1",
 		Model: "gpt-6-luna", KeyEnv: "OPENAI_API_KEY", Temperature: -1, MaxTokens: 4096,
 		Effort: "low", Responses: true,
+		Price: game.Price{InputPerMTok: 0.10, OutputPerMTok: 0.50},
 	},
 }
 
@@ -100,12 +106,12 @@ func (m *modelFlags) modelChoices(ids []string) ([]game.ModelChoice, error) {
 		if !*m.mock && key == "" {
 			return nil, fmt.Errorf("model %s needs %s to be set (or drop it from --models)", id, p.KeyEnv)
 		}
-		name := p.Model
+		name, price := p.Model, p.Price
 		if *m.mock {
-			name = "mock-" + p.Model
+			name, price = "mock-"+p.Model, game.Price{} // the mock costs nothing
 		}
 		out = append(out, game.ModelChoice{
-			ID: id, Label: p.Label,
+			ID: id, Label: p.Label, Price: price,
 			Agent: agent.Config{
 				Model: name, Temperature: p.Temperature, MaxTokens: p.MaxTokens, MaxRetries: *m.retries,
 				LegalMovesInPrompt: *m.legalInPrompt, Tools: *m.tools,

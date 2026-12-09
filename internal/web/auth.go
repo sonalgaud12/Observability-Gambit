@@ -24,6 +24,12 @@ import (
 // header, and it never shows an anonymous request a game that is not in the
 // public set. Run it with RequireLogin only behind a proxy that does this (the
 // game's port must not be reachable except through the proxy).
+//
+// PublicPlay opens human mode (playPaths) to everyone: a request without the
+// header may play, and its games are labelled PublicPlayer. It opens nothing
+// else: an anonymous visitor still sees only the curated games, never the
+// trace links, and the proxy still asks for the passcode on /login, so a
+// person with a passcode keeps their own label.
 
 // publicPaths are the only paths an anonymous visitor may GET. Keep this list
 // in step with the @public matcher in deploy/gcp/Caddyfile: the e2e test
@@ -47,6 +53,17 @@ var publicPaths = map[string]bool{
 	"/api/config": true,
 	"/api/games":  true,
 	"/api/game":   true,
+}
+
+// PublicPlayer is the player label of a game started without a passcode when
+// PublicPlay is on. rotate-passcode.sh refuses it as a passcode name, so it
+// always means "anyone".
+const PublicPlayer = "public"
+
+// playPaths are the human-mode paths PublicPlay opens: the page and its API.
+// Keep them in step with the @play matcher in deploy/gcp/Caddyfile.
+func isPlayPath(p string) bool {
+	return p == "/live.html" || p == "/live" || (strings.HasPrefix(p, "/api/live/") && !strings.Contains(p, ".."))
 }
 
 // publicPrefixes are public directories (the piece images).
@@ -79,6 +96,33 @@ func (s *server) loggedIn(r *http.Request) bool {
 	return !s.opts.RequireLogin || user(r) != ""
 }
 
+// canPlay reports whether the request may use human mode: logged in, or
+// PublicPlay is on.
+func (s *server) canPlay(r *http.Request) bool {
+	return s.loggedIn(r) || s.opts.PublicPlay
+}
+
+// playerFor is the label a game started by this request carries: the
+// passcode's name, PublicPlayer for anyone else when PublicPlay is on, or ""
+// (a laptop).
+func (s *server) playerFor(r *http.Request) string {
+	if u := user(r); u != "" {
+		return u
+	}
+	if s.opts.RequireLogin && s.opts.PublicPlay {
+		return PublicPlayer
+	}
+	return ""
+}
+
+// mayPlayAs reports whether this request may make moves in a game started by
+// player: only the same label may, so a public player cannot move, resign or
+// spend the coach in a game someone started with their passcode. (Everyone
+// with the game's ID may still watch it.)
+func (s *server) mayPlayAs(r *http.Request, player string) bool {
+	return !s.opts.RequireLogin || s.playerFor(r) == player
+}
+
 const loginRealm = `Basic realm="Observability Gambit: play the AI", charset="UTF-8"`
 
 func denyLogin(w http.ResponseWriter) {
@@ -90,7 +134,7 @@ func denyLogin(w http.ResponseWriter) {
 // gate wraps the whole mux: default deny.
 func (s *server) gate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.opts.RequireLogin && !isPublic(r) && user(r) == "" {
+		if s.opts.RequireLogin && !isPublic(r) && user(r) == "" && !(s.opts.PublicPlay && isPlayPath(r.URL.Path)) {
 			denyLogin(w)
 			return
 		}
@@ -98,11 +142,11 @@ func (s *server) gate(next http.Handler) http.Handler {
 	})
 }
 
-// private wraps one handler of the private part, so it stays locked even if
-// the global gate were removed or the route were registered somewhere else.
+// private wraps one handler of human mode, so it stays locked even if the
+// global gate were removed or the route were registered somewhere else.
 func (s *server) private(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.loggedIn(r) {
+		if !s.canPlay(r) {
 			denyLogin(w)
 			return
 		}

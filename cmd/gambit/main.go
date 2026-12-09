@@ -427,6 +427,7 @@ func serve(args []string) error {
 	faroURL := fs.String("faro-url", envOr("GAMBIT_FARO_URL", ""), "Grafana Faro collector URL: the pages then send browser telemetry (page loads, errors, web vitals) to Frontend Observability. The URL is public by design; empty = off")
 	publicData := fs.String("public-data", "", "a read-only folder of curated recorded games (games.jsonl, moves.jsonl) that anyone may watch; with --require-login, games in --data are shown only to people who are logged in")
 	requireLogin := fs.Bool("require-login", false, "only the public pages and --public-data games are reachable without X-Gambit-User, the header a proxy (Caddy) sets after it checks a passcode; every other path, including all of human mode and the coach, answers 401. Use only behind such a proxy")
+	publicPlay := fs.Bool("public-play", false, "with --require-login: anyone may play the agent without a passcode (human mode and the coach only; the proxy must let those paths through without one). Their games are labelled \""+web.PublicPlayer+"\"; a passcode still gets its own label. Pair it with the game limits below")
 	live := fs.Bool("live", false, "human mode: play the agent from the stage UI (needs Stockfish and a model; see the model flags)")
 	moveTimeoutFlag := fs.String("move-timeout", envOr("GAMBIT_MOVE_TIMEOUT", "auto"), "live: hard cap on one agent move; on timeout a random legal move is played and flagged. A duration (20s), 0 for no cap, or auto: 15s, or longer when Claude thinks (by --effort; see README)")
 	script := fs.String("script", "", "live: scripted opening, the human's moves separated by spaces or commas, e.g. \"e4 Nf3 Bc4\"")
@@ -443,6 +444,8 @@ func serve(args []string) error {
 	perDay := fs.Int("max-games-per-day", 0, "live: games that may start per rolling 24 hours (0 = no limit)")
 	idle := fs.Duration("idle-timeout", 0, "live: end a game whose human has not moved for this long (0 = never)")
 	tokenBudget := fs.Int("game-token-budget", 0, "live: end a game once the agent has used this many input+output tokens (0 = no limit)")
+	spendPerDay := fs.Float64("max-spend-per-day", 0, "live: refuse new AI games (HTTP 429) once today's estimated model spend, in US dollars at list price, reaches this; it resets at 00:00 UTC, and Stockfish games stay open (0 = no limit)")
+	limitsFile := fs.String("limits-file", "", "live: keep the game-start counts and today's spend in this JSON file, so a restart does not reset the limits (empty = memory only)")
 	stockfishOpp := fs.Bool("stockfish-opponent", true, "live: also offer Stockfish as an opponent on the start screen. It is free: no model call, token or gen_ai span, and no coach")
 	stockfishElo := fs.Int("stockfish-elo", game.DefaultStockfishElo, "live: strength of the Stockfish opponent, UCI_Elo ("+fmt.Sprint(game.MinStockfishElo)+"-"+fmt.Sprint(game.MaxStockfishElo)+"; clamped). Server-wide: a player cannot change it")
 	stockfishMS := fs.Int("stockfish-movetime", game.DefaultStockfishMoveMS, "live: Stockfish opponent think time per move, ms (at most "+fmt.Sprint(game.MaxStockfishMoveMS)+")")
@@ -450,7 +453,13 @@ func serve(args []string) error {
 	fs.Parse(args)
 	m.finish(fs)
 
-	opts := web.Options{Addr: *addr, DataDir: *data, ModelPath: *model, TraceURL: *traceURL, FaroURL: *faroURL, PublicDataDir: *publicData, RequireLogin: *requireLogin}
+	opts := web.Options{Addr: *addr, DataDir: *data, ModelPath: *model, TraceURL: *traceURL, FaroURL: *faroURL, PublicDataDir: *publicData, RequireLogin: *requireLogin, PublicPlay: *publicPlay}
+	if *publicPlay && !*requireLogin {
+		return fmt.Errorf("--public-play needs --require-login (without it everyone may play already)")
+	}
+	if *spendPerDay < 0 {
+		return fmt.Errorf("--max-spend-per-day must be 0 (no limit) or more")
+	}
 	if !*live {
 		return web.Serve(opts)
 	}
@@ -496,6 +505,7 @@ func serve(args []string) error {
 		Models:      choices, DefaultModel: *defaultModel,
 		Exclusive: *exclusive, MaxGamesPerHour: *perHour, MaxGamesPerDay: *perDay,
 		IdleTimeout: *idle, GameTokenBudget: *tokenBudget, NoCoach: *noCoach,
+		MaxSpendPerDayUSD: *spendPerDay, LimitsFile: *limitsFile,
 	})
 	if err != nil {
 		return err
@@ -519,9 +529,12 @@ func serve(args []string) error {
 		elo, ms := game.ClampStockfishStrength(*stockfishElo, *stockfishMS)
 		log.Printf("  stockfish opponent: UCI_Elo %d, %dms per move (no model calls)", elo, ms)
 	}
-	if *exclusive || *perHour > 0 || *perDay > 0 || *idle > 0 || *tokenBudget > 0 {
-		log.Printf("limits: exclusive=%t, per hour %d, per day %d, idle timeout %s, token budget %d (0 = off)",
-			*exclusive, *perHour, *perDay, *idle, *tokenBudget)
+	if *exclusive || *perHour > 0 || *perDay > 0 || *idle > 0 || *tokenBudget > 0 || *spendPerDay > 0 {
+		log.Printf("limits: exclusive=%t, per hour %d, per day %d, idle timeout %s, token budget %d, spend per day $%.2f (spent today $%.2f) (0 = off)",
+			*exclusive, *perHour, *perDay, *idle, *tokenBudget, *spendPerDay, lv.SpentToday())
+	}
+	if *publicPlay {
+		log.Printf("public play: anyone may play the agent without a passcode (label %q)", web.PublicPlayer)
 	}
 	return web.Serve(opts)
 }

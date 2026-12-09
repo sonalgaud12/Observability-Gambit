@@ -44,6 +44,7 @@
 
   <p id="who" hidden></p>
   <p>
+    <a class="btn primary" id="playNow" href="live.html" hidden>Play the agent</a>
     <a class="btn primary" id="loginBtn" href="login?next=/live.html">Log in</a>
   </p>
   <p class="muted" id="howto">The button asks your browser for your login name and your passcode, the two the owner gave you. Nothing is stored on this site: your browser remembers them until you close it.</p>
@@ -70,6 +71,18 @@ const $ = (s) => document.querySelector(s);
   try { cfg = await (await fetch("api/config")).json(); } catch (e) { return; }
   OG.playTab($("#liveTab"), cfg);
   $("#liveTab").setAttribute("aria-current", "page");
+  if (cfg.auth && cfg.auth.public_play) { // anyone may play: a passcode only puts your name on your games
+    document.querySelector("main h2").textContent = "Anyone can play the AI";
+    $("#notice").innerHTML = `<p><b>No passcode needed.</b> Anyone can play the AI here. Every move it plays, and every comment from the coach, costs real money, so games are limited each day for everyone together, and one runs at a time.</p>
+      <p><b>Have a passcode?</b> Log in with it and your games carry your name instead of “public”.</p>`;
+    document.querySelector('.notice[lang="ja"]').innerHTML = `<p>パスコードなしで、どなたでもAIと対戦できます。AIの1手ごとに実際の費用がかかるため、対局数は全員合わせて1日あたりの上限があり、同時に行えるのは1局だけです。</p>
+      <p>パスコードをお持ちの方はログインすると、対局に「public」ではなくご自身の名前が付きます。</p>`;
+    if (!(cfg.auth && cfg.auth.user)) {
+      $("#playNow").hidden = false;
+      $("#loginBtn").textContent = "Log in with a passcode";
+      $("#loginBtn").classList.remove("primary");
+    }
+  }
   if (cfg.auth && cfg.auth.user) {
     $("#who").hidden = false;
     $("#who").textContent = `You are logged in as ${cfg.auth.user}.`;

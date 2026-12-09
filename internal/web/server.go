@@ -48,6 +48,10 @@ type Options struct {
 	// reachable without X-Gambit-User, which the proxy sets after it checks a
 	// passcode. Off, as on a laptop, everyone may do everything.
 	RequireLogin bool
+	// PublicPlay, with RequireLogin, lets anyone play the agent without a
+	// passcode (auth.go): their games are labelled PublicPlayer. Everything
+	// else RequireLogin locks stays locked.
+	PublicPlay bool
 
 	// Live, if set, enables human mode (see internal/game/live.go). The
 	// caller owns it and closes it after Serve returns.
@@ -193,7 +197,7 @@ func (s *server) healthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *server) config(w http.ResponseWriter, r *http.Request) {
-	in := s.loggedIn(r)
+	in, play := s.loggedIn(r), s.canPlay(r)
 	cfg := map[string]any{"trace_url": "", "models": nil, "live": nil}
 	// "auth" tells the pages whether this server has a login and who is in. The
 	// pages show the lock when live_locked is true: the AI is here, but this
@@ -202,13 +206,14 @@ func (s *server) config(w http.ResponseWriter, r *http.Request) {
 	if u := user(r); u != "" {
 		who = u
 	}
-	cfg["auth"] = map[string]any{"required": s.opts.RequireLogin, "user": who}
-	cfg["live_locked"] = s.opts.Live != nil && !in
+	// public_play: anyone may play the agent here, without a passcode.
+	cfg["auth"] = map[string]any{"required": s.opts.RequireLogin, "user": who, "public_play": s.opts.RequireLogin && s.opts.PublicPlay}
+	cfg["live_locked"] = s.opts.Live != nil && !play
 	if in {
 		cfg["trace_url"] = s.opts.TraceURL // Grafana is behind the passcode
-		if s.opts.Live != nil {
-			cfg["live"] = map[string]any{"info": s.opts.Live.Info(), "trace_delay_ms": s.opts.TraceDelay.Milliseconds()}
-		}
+	}
+	if play && s.opts.Live != nil {
+		cfg["live"] = map[string]any{"info": s.opts.Live.Info(), "trace_delay_ms": s.opts.TraceDelay.Milliseconds()}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if s.bundle != nil {

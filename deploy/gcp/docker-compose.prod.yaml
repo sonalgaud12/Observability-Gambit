@@ -8,8 +8,10 @@
 # (`make up-prod` does the same from .env.prod; systemd does it on the VM.)
 #
 # The site has a public part (landing, tutorial, recorded games, results) and a
-# passcode-only part (human mode, the coach: everything that calls a model). Caddy
-# and the game server both enforce it; see deploy/gcp/Caddyfile and internal/web/auth.go.
+# passcode-only part (Grafana, the full game list, the login). Human mode and the
+# coach (everything that calls a model) are open to anyone when GAMBIT_PUBLIC_PLAY is
+# true (the default), under the game limits below; a passcode still labels its games.
+# Caddy and the game server both enforce it; see deploy/gcp/Caddyfile and internal/web/auth.go.
 #
 # What it changes: adds the game server and Caddy; binds every OSS service port
 # to 127.0.0.1 so only Caddy (80/443) is reachable; turns Grafana's anonymous
@@ -78,11 +80,14 @@ services:
         --models ${GAMBIT_MODELS:-haiku-5.5,luna-6}
         --default-model ${GAMBIT_DEFAULT_MODEL:-haiku-5.5}
         --require-login
+        --public-play=${GAMBIT_PUBLIC_PLAY:-true}
         --public-data /app/public-data
         --model /app/public-data/model.json
         --exclusive
-        --max-games-per-hour ${GAMBIT_MAX_GAMES_PER_HOUR:-12}
-        --max-games-per-day ${GAMBIT_MAX_GAMES_PER_DAY:-150}
+        --max-games-per-hour ${GAMBIT_MAX_GAMES_PER_HOUR:-10}
+        --max-games-per-day ${GAMBIT_MAX_GAMES_PER_DAY:-40}
+        --max-spend-per-day ${GAMBIT_MAX_SPEND_PER_DAY:-5}
+        --limits-file /app/data/limits.json
         --idle-timeout ${GAMBIT_IDLE_TIMEOUT:-3m}
         --game-token-budget ${GAMBIT_GAME_TOKEN_BUDGET:-300000}
         --move-timeout ${GAMBIT_MOVE_TIMEOUT:-auto}
