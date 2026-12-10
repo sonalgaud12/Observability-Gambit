@@ -142,6 +142,23 @@ def curated_ids():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "public-data", "games.jsonl")
     return {json.loads(l)["game_id"] for l in open(path) if l.strip()}
 
+def compressed_stream_check(gid):
+    """A real stream, asked for with zstd: it must arrive uncompressed and the first event must come promptly."""
+    c = http.client.HTTPSConnection(HOST, PORT, context=CTX, timeout=10)
+    c.request("GET", f"/api/live/events?id={gid}", headers={"Accept-Encoding": "zstd, gzip"})
+    r = c.getresponse()
+    check("the event stream is never compressed", r.getheader("Content-Encoding") is None, str(r.getheader("Content-Encoding")))
+    got = False
+    try:
+        while True:
+            line = r.fp.readline().decode()
+            if not line: break
+            if line.startswith("event:"): got = True; break
+    except Exception as e:
+        print("  no event within 10s:", e, flush=True)
+    check("the first event arrives promptly with Accept-Encoding: zstd", got)
+    c.close()
+
 def public_checks():
     print("-- public part: no login --", flush=True)
     for p in PUBLIC_PAGES:
@@ -153,11 +170,6 @@ def public_checks():
     check("a public page is cacheable (Cache-Control: public)", "public" in (r.getheader("Cache-Control") or ""))
     st, _, r = req(None, "GET", "/replay.html", headers={"Accept-Encoding": "gzip"})
     check("public pages are compressed", r.getheader("Content-Encoding") == "gzip", str(r.getheader("Content-Encoding")))
-    if PUBLIC_PLAY:
-        c = http.client.HTTPSConnection(HOST, PORT, context=CTX, timeout=30)
-        c.request("GET", "/api/live/events?id=x", headers={"Accept-Encoding": "zstd, gzip"})
-        r = c.getresponse(); r.close()
-        check("the event stream is never compressed", r.getheader("Content-Encoding") is None, str(r.getheader("Content-Encoding")))
     for method, path, body in LOCKED:
         st, out, r = req(None, method, path, body)
         check(f"anonymous {method} {path} is refused (401)", st == 401, str(st))
@@ -180,6 +192,7 @@ def public_checks():
         if st == 200:
             started = wait_ev(None, out["id"], "game_started", timeout=20)
             check("  and a spoofed X-Gambit-User is labelled public, not nic", started and started.get("player") == "public", str(started and started.get("player")))
+            compressed_stream_check(out["id"])
             st, _, _ = req("nic", "POST", "/api/live/resign", {"id": out["id"]})
             check("  a passcode cannot play in a public player's game (403)", st == 403, str(st))
             req(None, "POST", "/api/live/resign", {"id": out["id"]})
