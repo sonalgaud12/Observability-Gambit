@@ -33,7 +33,10 @@
 # which decides: with --public-play it labels the game "public", without it it answers 401.
 {$GAMBIT_DOMAIN} {
 	import log_requests
-	encode zstd gzip
+	# Not the event stream: the zstd encoder buffers its small events, so the browser's
+	# EventSource gets nothing.
+	@compress not path /api/live/events
+	encode @compress zstd gzip
 
 	# Uptime check: no passcode, answered by the game server itself.
 	handle /healthz {

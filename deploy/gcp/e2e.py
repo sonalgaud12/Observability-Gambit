@@ -153,6 +153,11 @@ def public_checks():
     check("a public page is cacheable (Cache-Control: public)", "public" in (r.getheader("Cache-Control") or ""))
     st, _, r = req(None, "GET", "/replay.html", headers={"Accept-Encoding": "gzip"})
     check("public pages are compressed", r.getheader("Content-Encoding") == "gzip", str(r.getheader("Content-Encoding")))
+    if PUBLIC_PLAY:
+        c = http.client.HTTPSConnection(HOST, PORT, context=CTX, timeout=30)
+        c.request("GET", "/api/live/events?id=x", headers={"Accept-Encoding": "zstd, gzip"})
+        r = c.getresponse(); r.close()
+        check("the event stream is never compressed", r.getheader("Content-Encoding") is None, str(r.getheader("Content-Encoding")))
     for method, path, body in LOCKED:
         st, out, r = req(None, method, path, body)
         check(f"anonymous {method} {path} is refused (401)", st == 401, str(st))
