@@ -153,8 +153,13 @@
 <script>
 // Full-board mode: ?compact=1 forces it, ?compact=0 forbids it; otherwise it follows the window (about half a screen wide).
 (function () {
-  const q = new URLSearchParams(location.search).get("compact");
-  const apply = () => document.documentElement.classList.toggle("compact", OG.compactMode(q, innerWidth));
+  // ?embed=board is the board-only layout for an iframe: no header, move list, drawer or trace panel (see og.css).
+  const p = new URLSearchParams(location.search);
+  const apply = () => {
+    const m = OG.layoutMode(p.get("compact"), p.get("embed"), innerWidth);
+    document.documentElement.classList.toggle("embed", m.embed);
+    document.documentElement.classList.toggle("compact", m.compact);
+  };
   apply(); addEventListener("resize", apply);
 })();
 </script>
@@ -594,6 +599,7 @@ function render() {
   $("#resign").disabled = !S.id || !!S.over || !!S.error;
   const sc = $("#scripted");
   sc.disabled = !(S.myTurn && S.scripted && !S.sending);
+  sc.classList.toggle("none", !S.scripted);   // the embed hides it when there is nothing scripted to play
   sc.textContent = S.scripted ? `▶ Play scripted move: ${S.scripted}` : "No scripted move";
 }
 

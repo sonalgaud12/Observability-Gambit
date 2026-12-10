@@ -532,6 +532,11 @@ Stockfish games' traces if it wants to show them.
    page keeps its stacked or side-by-side layout. The helpers behind the list, the strip and this layout
    (`OG.pairMoves`, `OG.traceSuffix`, `OG.thinkTime`, `OG.stripParts`, `OG.compactMode`, `OG.arrowShape`, `OG.nearRect`)
    are tested in `internal/web/jstest/live.test.mjs`, which `go test ./internal/web` runs.
+   `live.html?embed=board` is a board-only mode for an iframe (a Grafana Video panel next to a trace view): no header,
+   tabs, evaluation bar, last-move strip, move list, coach or telemetry panel, only the board, the one-line state and
+   the controls (colour, opponent, New game, Resign, and the scripted-move button when the opening is scripted). The
+   board is the largest square that fits above the controls at any panel size, with no scrollbars. It combines with
+   `?game=<id>` and ignores `?compact`. `OG.layoutMode` picks it.
 6. When the game ends the status box links to its replay, with the risk timeline.
 
 ### What happens when things go wrong
