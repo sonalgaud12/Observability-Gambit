@@ -179,6 +179,13 @@ const OG = (() => {
     if (param === "0") return false;
     return width >= 800 && width <= 1100;
   }
+  // Board-only embed mode, for an iframe (a Grafana Video panel): ?embed=board shows the board, the state line and the
+  // game controls and nothing else. Any other value, or none, is the normal page. The embed never uses the drawer
+  // layout, so compact is off whatever ?compact says. Returns {embed, compact}.
+  function layoutMode(compactParam, embedParam, width) {
+    const embed = embedParam === "board";
+    return { embed, compact: !embed && compactMode(compactParam, width) };
+  }
   // The AI's move as an arrow on an 8 x 8 board (one unit per square, the top left corner of the board is 0,0).
   // uci is "e2e4"; flipped is true when the board is shown from Black's side. Returns {points} for one SVG polygon
   // (shaft and head in a single outline, tip just inside the landing square), or null when uci is not a move.
@@ -205,5 +212,5 @@ const OG = (() => {
   }
   if (typeof document === "undefined") { /* loaded by a test, not a page */ }
   else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", chrome); else chrome();
-  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, explainMove, tag, playTab, ownerLinks, LINKS, evalShare, evalLabel, pairMoves, traceSuffix, thinkTime, stripParts, compactMode, arrowShape, nearRect };
+  return { KINDS, NAME, COLOR, img, pc, label, checkSquare, explainMove, tag, playTab, ownerLinks, LINKS, evalShare, evalLabel, pairMoves, traceSuffix, thinkTime, stripParts, compactMode, layoutMode, arrowShape, nearRect };
 })();

@@ -292,3 +292,35 @@ html.compact .coach { padding: 10px 12px; }
 html.compact .coach .what { font-size: 19px; }
 html.compact #promo { gap: 4vw; }
 @media (max-width: 699px) { .side .moves { --listh: 16rem; } .laststrip { font-size: 14px; } }
+
+/* Board-only embed (?embed=board), for an iframe such as a Grafana Video panel. Reuses the compact layout's arrow and
+   coordinate rules; hides the header, tabs, eval bar, last-move strip, tips, piece key, move list, coach, telemetry
+   panel and the scripted-opening text box (still in the page, so New game sends its value). What stays: the board, the
+   one-line state, and the controls (colour, opponent, New game, Resign, the scripted-move button). The board is the
+   largest square that fits above the controls; the page never scrolls. */
+html.embed { scrollbar-gutter: auto; }
+html.embed, html.embed body { height: 100%; overflow: hidden; }
+html.embed body { font-size: 14px; line-height: 1.35; background: var(--bg); }
+html.embed header, html.embed footer.site, html.embed #evalbar, html.embed #laststrip, html.embed #tip, html.embed .pkey,
+html.embed .side, html.embed .fold, html.embed .controls:has(#script) { display: none; }
+html.embed #script { display: none; }
+html.embed main { display: flex; flex-direction: column; height: 100%; padding: 6px; gap: 0; }
+html.embed .stage { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; width: 100%; }
+html.embed .boardrow { flex: 1 1 0; min-height: 0; container-type: size; display: flex; align-items: center; justify-content: center; }
+html.embed .boardrow #board { flex: none; width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); aspect-ratio: auto; border-radius: 2px; box-shadow: none; }
+html.embed #ctl { flex: none; }
+html.embed .status { margin-top: 6px; padding: 5px 10px; min-height: 0; }
+html.embed .status .big { font-size: 15px; }
+html.embed .status .muted { display: none; }
+html.embed .controls { margin-top: 6px; gap: 6px; }
+html.embed .controls button, html.embed .controls select { padding: 4px 9px; font-size: 13px; }
+html.embed .controls select { flex: 1 1 8em; }
+html.embed #scripted.none { display: none; }
+html.embed #scripted { flex: 1 1 100%; text-align: left; }
+html.embed .coord { font-size: clamp(9px, 2cqw, 14px); }
+html.embed #conn { padding: 4px 10px; font-size: 12px; }
+html.embed #arrow:not([hidden]) { display: block; position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
+html.embed #arrow polygon { fill: #d6a2ffe6; stroke: #1c0b2b; stroke-width: .035; stroke-linejoin: round; }
+html.embed .sq.ai-from { box-shadow: inset 0 0 0 3px #d6a2ffcc; }
+html.embed .sq.ai-to { box-shadow: inset 0 0 0 4px #d6a2ff; }
+html.embed #promo { gap: 3cqw; }

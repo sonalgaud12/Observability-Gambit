@@ -69,6 +69,19 @@ test("compactMode: ?compact wins, otherwise about half a screen (800-1100 px)", 
   assert.equal(OG.compactMode("yes", 1920), false);
 });
 
+test("layoutMode: ?embed=board is the board-only embed and never the drawer layout", () => {
+  assert.deepEqual(OG.layoutMode(null, "board", 960), { embed: true, compact: false });
+  assert.deepEqual(OG.layoutMode("1", "board", 1920), { embed: true, compact: false });
+  assert.deepEqual(OG.layoutMode(null, "board", 390), { embed: true, compact: false });
+});
+
+test("layoutMode: anything but embed=board leaves the normal page and its compact rules alone", () => {
+  for (const e of [null, "", "0", "1", "Board", "board "]) assert.equal(OG.layoutMode(null, e, 960).embed, false, String(e));
+  assert.deepEqual(OG.layoutMode(null, null, 960), { embed: false, compact: true });
+  assert.deepEqual(OG.layoutMode("0", null, 960), { embed: false, compact: false });
+  assert.deepEqual(OG.layoutMode(null, "nope", 1440), { embed: false, compact: false });
+});
+
 const pts = (s) => s.points.split(" ").map(p => p.split(",").map(Number));
 
 test("arrowShape: e2e4 points up the e-file from White's side, tip inside e4", () => {
