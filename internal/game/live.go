@@ -17,7 +17,17 @@ import (
 	"github.com/sonalgaud12/observability-gambit/internal/agent"
 	"github.com/sonalgaud12/observability-gambit/internal/dataset"
 	"github.com/sonalgaud12/observability-gambit/internal/llm"
+	"github.com/sonalgaud12/observability-gambit/internal/telemetry"
 )
+
+// maxMoveSpans caps the spans in one agent_moved event ("spans": an array of
+// telemetry.SpanRecord, parents before children). A move makes roughly 5-20
+// (chess.move, invoke_agent, a chat and execute_tool per model round trip,
+// chess.validate_move), so the cap only bites on a runaway tool loop; at about
+// 250 bytes a span a whole game stays well under the explorer Page's 4 MiB
+// result cap. The saved game file (dataset) does not carry spans: they live in
+// the trace backend, keyed by trace_id.
+const maxMoveSpans = 50
 
 // Human mode: a person plays the agent from the stage UI.
 //
@@ -701,7 +711,7 @@ func (s *Session) run(ctx context.Context, seq int) {
 					st := d.Stats
 					s.addTokens(st.InputTokens + st.OutputTokens)
 					l.addSpend(s.model.Price, st.InputTokens, st.OutputTokens)
-					s.emit("agent_moved", map[string]any{
+					ev := map[string]any{
 						"ply": d.Ply, "move_number": d.MoveNumber, "color": d.Color,
 						"san": d.SAN, "uci": d.UCI, "fen_after": d.FENAfter, "trace_id": d.TraceID,
 						"explain":    d.Explain,
@@ -712,7 +722,13 @@ func (s *Session) run(ctx context.Context, seq int) {
 						"finish_length": st.FinishLength, "fallback": st.Fallback, "timed_out": st.TimedOut,
 						"legal_move_count": d.LegalMoves, "reasoning": truncate(st.Reasoning, 4000),
 						"opponent": s.opponentKind(),
-					})
+					}
+					// The move's real spans so far; see maxMoveSpans. Omitted when
+					// no span processor is installed (OTEL_SDK_DISABLED).
+					if spans := telemetry.Spans.Snapshot(d.TraceID, maxMoveSpans); len(spans) > 0 {
+						ev["spans"] = spans
+					}
+					s.emit("agent_moved", ev)
 				},
 			}
 			var (
