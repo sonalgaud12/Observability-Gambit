@@ -678,6 +678,34 @@ The page is a thin client over a small API, so a rehearsal can also be scripted:
 | `GET /api/live/events?id=` | server-sent events: `game_started`, `human_turn`, `human_moved`, `agent_thinking`, `agent_progress`, `agent_moved`, `human_graded`, `agent_graded`, `coach_thinking`, `coach_comment`, `coach_unavailable`, `game_over`, `game_saved`, `notice`, `error` |
 | `GET /api/live/state?id=` | the whole event log as JSON |
 
+`agent_moved` carries the move's totals (`latency_ms`, `chat_calls`, `tool_calls`,
+token counts, `reasoning`, `trace_id`) and, when tracing is on, `spans`: the
+move's real spans, captured in-process as the agent creates them (not queried
+from the trace backend, nothing synthesised), so a client that cannot reach the
+trace backend can still draw the waterfall. It is an array of at most 50 spans,
+parents before children:
+
+```json
+"spans": [
+  {"name": "chess.move", "parent": -1, "start_ms": 0, "dur_ms": 812.4, "open": true},
+  {"name": "invoke_agent chess-agent", "parent": 0, "start_ms": 0.1, "dur_ms": 811.9, "attrs": {"gen_ai.request.model": "claude-haiku-5-5"}},
+  {"name": "chat claude-haiku-5-5", "parent": 1, "start_ms": 0.3, "dur_ms": 420.0, "attrs": {"gen_ai.operation.name": "chat", "gen_ai.usage.input_tokens": 1180, "gen_ai.usage.output_tokens": 64}}
+]
+```
+
+`parent` is the index of the parent in the same array (`-1` for the root).
+`start_ms` is the offset from the first span's start and `dur_ms` the duration.
+`error` is `true` for a span with error status. `open` is `true` for a span that
+has not ended yet: the `chess.move` root stays open until the move is graded, so
+its `dur_ms` is the time elapsed when the event was sent (the evaluation span
+comes later and is not in the array). `attrs` is a short allow-list for display
+(`gen_ai.operation.name`, `gen_ai.request.model`, `gen_ai.response.model`,
+`gen_ai.tool.name`, token counts, `gen_ai.response.finish_reasons`, `error.type`,
+`chess.move.uci`), strings cut at 64 characters; prompt and message content is
+never included. The field is additive and absent when `OTEL_SDK_DISABLED=true`.
+A Stockfish move has it too (`chess.move` and `chess.engine_move`). Saved game files (`data/`) do not carry
+it: the spans stay in the trace backend, found by `trace_id`.
+
 POSTs must be same-origin JSON: a page on another origin cannot start games on
 the stage laptop. Serve on `localhost` (the default), not on a shared network.
 

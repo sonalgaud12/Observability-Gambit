@@ -72,6 +72,7 @@ func Setup(ctx context.Context, extra ...attribute.KeyValue) (func(context.Conte
 		// Sample everything at the source; sampling decisions belong in the
 		// Collector (tail_sampling), where the blunder label is known.
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
+		sdktrace.WithSpanProcessor(Spans), // in-memory, for the live game's span waterfall
 		sdktrace.WithBatcher(exp, sdktrace.WithBatchTimeout(500*time.Millisecond)),
 	)
 	otel.SetTracerProvider(tp)

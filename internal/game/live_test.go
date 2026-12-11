@@ -19,13 +19,14 @@ import (
 	"github.com/sonalgaud12/observability-gambit/internal/agent"
 	"github.com/sonalgaud12/observability-gambit/internal/dataset"
 	"github.com/sonalgaud12/observability-gambit/internal/llm"
+	"github.com/sonalgaud12/observability-gambit/internal/telemetry"
 	"github.com/sonalgaud12/observability-gambit/internal/telemetry/telemetrytest"
 )
 
 var recorder = tracetest.NewSpanRecorder()
 
 func TestMain(m *testing.M) {
-	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder), sdktrace.WithSpanProcessor(telemetry.Spans)))
 	os.Exit(m.Run())
 }
 
@@ -175,6 +176,7 @@ func TestLiveHumanGame(t *testing.T) {
 	if moved.data["chat_calls"].(float64) < 1 {
 		t.Errorf("no chat calls recorded: %v", moved.data)
 	}
+	checkMoveSpans(t, moved.data)
 	graded := waitFor(t, s, moved.ID, "agent_graded", nil)
 	if graded.data["class"] != ClassGood {
 		t.Errorf("class = %v", graded.data["class"])
@@ -1011,5 +1013,78 @@ func TestLiveFailedGradeWritesNoHumanMoveRecord(t *testing.T) {
 	}
 	if len(rec.SpanAttrs("chess.human_move")) == 0 {
 		t.Error("no chess.human_move span")
+	}
+}
+
+// checkMoveSpans checks the "spans" of an agent_moved event: the move's real
+// spans, root first, each child starting inside its parent.
+func checkMoveSpans(t *testing.T, data map[string]any) {
+	t.Helper()
+	raw, ok := data["spans"].([]any)
+	if !ok || len(raw) < 3 {
+		t.Fatalf("agent_moved spans = %v, want the move's spans", data["spans"])
+	}
+	if len(raw) > maxMoveSpans {
+		t.Errorf("%d spans, cap is %d", len(raw), maxMoveSpans)
+	}
+	type span struct {
+		name          string
+		parent        int
+		start, dur    float64
+		open, errored bool
+		attrs         map[string]any
+	}
+	spans := make([]span, len(raw))
+	names := map[string]int{}
+	for i, r := range raw {
+		m := r.(map[string]any)
+		sp := span{name: m["name"].(string), parent: int(m["parent"].(float64)), start: m["start_ms"].(float64), dur: m["dur_ms"].(float64)}
+		sp.open, _ = m["open"].(bool)
+		sp.errored, _ = m["error"].(bool)
+		sp.attrs, _ = m["attrs"].(map[string]any)
+		spans[i] = sp
+		names[sp.name]++
+	}
+	if spans[0].name != "chess.move" || spans[0].parent != -1 || spans[0].start != 0 {
+		t.Errorf("first span = %+v, want the chess.move root at offset 0", spans[0])
+	}
+	if !spans[0].open {
+		t.Errorf("the root is still open when the move is reported, got %+v", spans[0])
+	}
+	var chats, agents int
+	for i, sp := range spans {
+		if sp.dur < 0 || sp.start < 0 {
+			t.Errorf("span %d %q has negative timing: %+v", i, sp.name, sp)
+		}
+		if i == 0 {
+			continue
+		}
+		if sp.parent < 0 || sp.parent >= i {
+			t.Errorf("span %d %q: parent %d must be an earlier span", i, sp.name, sp.parent)
+			continue
+		}
+		p := spans[sp.parent]
+		const slack = 1.0 // ms: clocks are read at slightly different moments
+		if sp.start+slack < p.start || (!sp.open && !p.open && sp.start+sp.dur > p.start+p.dur+slack) {
+			t.Errorf("span %d %q [%v+%v] is not inside its parent %q [%v+%v]", i, sp.name, sp.start, sp.dur, p.name, p.start, p.dur)
+		}
+		switch {
+		case strings.HasPrefix(sp.name, "chat "):
+			chats++
+			if sp.attrs["gen_ai.operation.name"] != "chat" || sp.attrs["gen_ai.request.model"] == nil {
+				t.Errorf("chat span attrs = %v", sp.attrs)
+			}
+		case strings.HasPrefix(sp.name, "invoke_agent"):
+			agents++
+			if sp.parent != 0 {
+				t.Errorf("invoke_agent parent = %d, want the root", sp.parent)
+			}
+		}
+	}
+	if chats < 1 || agents != 1 {
+		t.Errorf("want one invoke_agent and at least one chat span, got %v", names)
+	}
+	if c := int(data["chat_calls"].(float64)); chats != c {
+		t.Errorf("%d chat spans, but chat_calls = %d", chats, c)
 	}
 }
