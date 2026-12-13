@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	sc "github.com/sonalgaud12/observability-gambit/internal/semconv"
 )
 
 // DefaultResponsesTimeout bounds one Responses call. Like the Anthropic
@@ -70,6 +72,10 @@ func (c *OpenAIResponses) Provider() string { return "openai" }
 
 // Endpoint implements Endpoint.
 func (c *OpenAIResponses) Endpoint() (string, int) { return endpointOf(c.BaseURL) }
+
+// APIType implements APIType: openai.api.type tells this client's spans apart
+// from Chat Completions ones.
+func (c *OpenAIResponses) APIType() string { return sc.OpenAIAPIResponses }
 
 // DefaultReasoningLevel implements Defaults: the effort setting.
 func (c *OpenAIResponses) DefaultReasoningLevel() string { return c.Effort }

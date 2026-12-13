@@ -42,10 +42,31 @@ func TestGradeIsAnEvaluationResultEvent(t *testing.T) {
 	}
 
 	ev := rec.Events("gen_ai.evaluation.result")
-	if len(ev) != 1 {
-		t.Fatalf("want one evaluation event, got %d", len(ev))
+	if len(ev) != 2 {
+		t.Fatalf("want two evaluation events, got %d", len(ev))
 	}
-	e := ev[0]
+	byName := map[string]int{}
+	for i, x := range ev {
+		byName[x.Attrs["gen_ai.evaluation.name"].AsString()] = i
+	}
+	qi, ok1 := byName[EvaluationName]
+	ci, ok2 := byName[CentipawnEvaluationName]
+	if !ok1 || !ok2 {
+		t.Fatalf("evaluation names = %v", byName)
+	}
+	e, cp := ev[qi], ev[ci]
+	if cp.TraceID != e.TraceID || cp.SpanID != e.SpanID {
+		t.Errorf("centipawn event parented elsewhere: %s/%s vs %s/%s", cp.TraceID, cp.SpanID, e.TraceID, e.SpanID)
+	}
+	if v, ok := cp.Attrs["gen_ai.evaluation.score.value"]; !ok || v.AsFloat64() <= 0 {
+		t.Errorf("centipawn score.value = %v", v)
+	}
+	if _, ok := cp.Attrs["gen_ai.evaluation.score.label"]; ok {
+		t.Errorf("centipawn event has a score.label")
+	}
+	if cp.Attrs["gen_ai.response.id"].AsString() != "resp-1" || cp.Attrs["chess.ply"].AsInt64() != e.Attrs["chess.ply"].AsInt64() {
+		t.Errorf("centipawn attrs = %v", cp.Attrs)
+	}
 	agentSpan, ok := rec.Span("invoke_agent " + agent.Name)
 	if !ok {
 		t.Fatal("no invoke_agent span")
@@ -126,14 +147,16 @@ func TestFallbackEvaluationHasNoResponseID(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev := rec.Events("gen_ai.evaluation.result")
-	if len(ev) != 1 {
-		t.Fatalf("want one evaluation event, got %d", len(ev))
+	if len(ev) != 2 { // stockfish_move_quality and stockfish_centipawn_loss
+		t.Fatalf("want two evaluation events, got %d", len(ev))
 	}
-	if _, has := ev[0].Attrs["gen_ai.response.id"]; has {
-		t.Errorf("fallback evaluation carries a response id")
-	}
-	if !ev[0].Attrs["chess.fallback"].AsBool() {
-		t.Errorf("fallback evaluation not marked")
+	for _, e := range ev {
+		if _, has := e.Attrs["gen_ai.response.id"]; has {
+			t.Errorf("fallback evaluation carries a response id")
+		}
+		if !e.Attrs["chess.fallback"].AsBool() {
+			t.Errorf("fallback evaluation not marked")
+		}
 	}
 }
 

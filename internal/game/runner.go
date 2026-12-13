@@ -634,6 +634,10 @@ func (pm *pendingMove) finish() (dataset.MoveRecord, error) {
 // EvaluationName is the gen_ai.evaluation.name of Stockfish's move grade.
 const EvaluationName = "stockfish_move_quality"
 
+// CentipawnEvaluationName is the gen_ai.evaluation.name of the second
+// evaluation event, whose score.value is the move's centipawn loss.
+const CentipawnEvaluationName = "stockfish_centipawn_loss"
+
 // emitEvaluation records Stockfish's grade as a gen_ai.evaluation.result
 // event, correlated with the decision's invoke_agent span (which has ended by
 // now) and, when a model answer produced the move, with that answer's
@@ -642,6 +646,9 @@ const EvaluationName = "stockfish_move_quality"
 // score.value is the drop in winning chances the move caused (0 = best,
 // higher = worse, as a fraction of 1); score.label is the grade
 // (best | good | inaccuracy | mistake | blunder).
+//
+// A second event, stockfish_centipawn_loss, carries the centipawn loss as its
+// score.value (0 = best, higher = worse), with the same parent and response id.
 func (pm *pendingMove) emitEvaluation(gr Grade) {
 	if !pm.agent.IsValid() {
 		return
@@ -669,6 +676,17 @@ func (pm *pendingMove) emitEvaluation(gr Grade) {
 	ctx := trace.ContextWithSpanContext(pm.ctx, pm.agent)
 	// The body repeats the explanation so a log viewer shows text, not an empty line.
 	pm.p.genai.EventWithBody(ctx, sc.EventEvaluationResult, otellog.SeverityInfo, explanation, attrs...)
+
+	// The centipawn loss as a number of its own. attrs[0..3] are the
+	// evaluation keys; the rest (game, ply, response id, fallback) are shared.
+	cpExplanation := fmt.Sprintf("Played %s; Stockfish's best was %s at depth %d. Centipawn loss %d.",
+		pm.san, gr.BestMove, pm.p.cfg.GraderDepth, gr.CPLoss)
+	cpAttrs := append([]attribute.KeyValue{
+		sc.GenAIEvaluationName.String(CentipawnEvaluationName),
+		sc.GenAIEvaluationScoreValue.Float64(float64(gr.CPLoss)),
+		sc.GenAIEvaluationExplanation.String(cpExplanation),
+	}, attrs[4:]...)
+	pm.p.genai.EventWithBody(ctx, sc.EventEvaluationResult, otellog.SeverityInfo, cpExplanation, cpAttrs...)
 }
 
 // emitMoveLog writes the small chess.move log record that lets a watcher spot

@@ -336,3 +336,51 @@ func TestContentCaptureModes(t *testing.T) {
 		})
 	}
 }
+
+// offline keeps a real client's Provider and APIType but answers Chat itself.
+type offline struct{ Client }
+
+func (o offline) APIType() string {
+	if at, ok := o.Client.(APIType); ok {
+		return at.APIType()
+	}
+	return ""
+}
+
+func (offline) Chat(context.Context, Request) (Response, error) {
+	return Response{ID: "r", Model: "m", FinishReason: "stop"}, nil
+}
+
+func TestOpenAIAPIType(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		client Client
+		want   string // "" means the attribute must be absent
+	}{
+		{"chat completions", NewOpenAICompatible("", "k", "openai"), "chat_completions"},
+		{"responses", NewOpenAIResponses("", "k"), "responses"},
+		{"ollama", NewOpenAICompatible("http://localhost:11434/v1", "", "ollama"), ""},
+		{"anthropic", NewAnthropic("", ""), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := telemetrytest.Install(t)
+			if _, err := Instrument(offline{tc.client}).Chat(context.Background(), Request{Model: "m", Temperature: -1}); err != nil {
+				t.Fatal(err)
+			}
+			spans := rec.SpanAttrs("chat m")
+			if len(spans) != 1 {
+				t.Fatalf("spans = %d", len(spans))
+			}
+			got, ok := spans[0]["openai.api.type"]
+			if tc.want == "" {
+				if ok {
+					t.Errorf("openai.api.type = %q, want none", got.AsString())
+				}
+				return
+			}
+			if got.AsString() != tc.want {
+				t.Errorf("openai.api.type = %q, want %q", got.AsString(), tc.want)
+			}
+		})
+	}
+}

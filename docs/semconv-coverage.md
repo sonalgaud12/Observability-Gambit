@@ -25,6 +25,7 @@ new variable is unset, and means `SPAN_AND_EVENT`. An unknown value means
 | `gen_ai.conversation.id` | when the caller has one | the game id, carried in the context (`telemetry.WithConversationID`); also on the tool spans and every GenAI event, never on metrics |
 | `gen_ai.provider.name` | always | `openai`, `anthropic`, `ollama`, `mock`, ... `--provider openai-responses` (the Responses API) is also `openai`: the attribute names the provider, not the API |
 | `gen_ai.request.model` | always | |
+| `openai.api.type` | OpenAI provider only | `chat_completions` (`--provider openai`) or `responses` (`--provider openai-responses`), from `model/openai/registry.yaml`; not set for Ollama or other OpenAI-compatible servers |
 | `server.address`, `server.port` | remote clients | from the client's base URL; port defaults to 443/80 (`api.anthropic.com:443` for the Anthropic client) |
 | `gen_ai.request.temperature` | when sent | |
 | `gen_ai.request.max_tokens` | when sent | |
@@ -105,6 +106,7 @@ Not emitted, on purpose:
 | Event | Severity | Correlated with | Attributes |
 |---|---|---|---|
 | `gen_ai.evaluation.result` | INFO | the (ended) `invoke_agent` span | `gen_ai.evaluation.name=stockfish_move_quality`, `.score.value` = winning-chance drop (0 = best), `.score.label` = best/good/inaccuracy/mistake/blunder, `.explanation` (also the log body), `gen_ai.response.id` (not on fallback moves), plus `chess.game.id`, `chess.ply`, `chess.fallback` |
+| `gen_ai.evaluation.result` | INFO | the same `invoke_agent` span | `gen_ai.evaluation.name=stockfish_centipawn_loss`, `.score.value` = centipawn loss (0 = best, higher = worse), no `.score.label`, `.explanation` (also the log body), and the same `gen_ai.response.id`, `chess.game.id`, `chess.ply`, `chess.fallback` as the event above |
 | `chess.move` | INFO | the `chess.move` root span (human games only) | `event.name`, `gambit.player.label`, `gambit.run.mode` (`human`, or `human-stockfish`), `gambit.opponent` (`stockfish` only), `chess.game.id`, `chess.ply`, `chess.move.san`, `chess.move.class`, `chess.move.latency_ms`; our own event, not a GenAI one, so a log watcher can find a graded move seconds before trace search can |
 | `chess.human_move` | INFO | the `chess.human_move` trace's span (human games only, graded moves only) | `event.name`, `gambit.player.label`, `gambit.run.mode`, `gambit.opponent` (`stockfish` only), `chess.game.id`, `chess.ply`, `chess.move.san`, `chess.player.type=human`, `chess.human.move.class`; the human counterpart of `chess.move`, with no `chess.move.class`, FEN or prompt |
 | `gen_ai.client.inference.operation.details` | DEBUG | the chat span | request, response and content attributes, with `gen_ai.conversation.id`. Only when content goes to events (`EVENT_ONLY`, `SPAN_AND_EVENT`) |
@@ -185,8 +187,8 @@ arguments and result as structured values, not JSON strings.
   auto`), so the same model gets both. Neither API returns the raw chain of
   thought: the `reasoning` part is a summary. The span name and
   `gen_ai.provider.name` (`openai`) are the same for both, because the
-  conventions name the provider, not the API; nothing on the span says which
-  API was called.
+  conventions name the provider, not the API; `openai.api.type`
+  (`chat_completions` or `responses`) says which API was called.
 - **Replayed reasoning.** The Responses client is stateless (`store: false`)
   and sends the previous turn's reasoning items back, encrypted, as the API
   requires. They are opaque, so `gen_ai.input.messages` shows the earlier

@@ -87,6 +87,13 @@ type Endpoint interface {
 	Endpoint() (host string, port int)
 }
 
+// APIType is implemented by OpenAI clients, so the instrumentation can set
+// openai.api.type. An empty value means the attribute does not apply (an
+// OpenAI-compatible server that is not OpenAI).
+type APIType interface {
+	APIType() string
+}
+
 // Defaults is implemented by clients that add request settings of their own,
 // so the instrumentation can record what was actually sent.
 type Defaults interface {
