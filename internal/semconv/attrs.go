@@ -75,6 +75,10 @@ const (
 	GenAIEvaluationScoreLabel  = attribute.Key("gen_ai.evaluation.score.label")
 	GenAIEvaluationExplanation = attribute.Key("gen_ai.evaluation.explanation")
 
+	// model/openai/registry.yaml: which OpenAI API served the call, on
+	// OpenAI-provider inference spans only.
+	OpenAIAPIType = attribute.Key("openai.api.type")
+
 	// Exception events (general exception.* conventions).
 	ExceptionType    = attribute.Key("exception.type")
 	ExceptionMessage = attribute.Key("exception.message")
@@ -108,6 +112,12 @@ const (
 	MetricInvokeAgentInferenceCalls = "gen_ai.invoke_agent.inference_calls"
 	MetricInvokeAgentToolCalls      = "gen_ai.invoke_agent.tool_calls"
 	MetricExecuteToolDuration       = "gen_ai.execute_tool.duration"
+)
+
+// openai.api.type values (model/openai/registry.yaml).
+const (
+	OpenAIAPIChatCompletions = "chat_completions"
+	OpenAIAPIResponses       = "responses"
 )
 
 // EventName is the standard event.name attribute.

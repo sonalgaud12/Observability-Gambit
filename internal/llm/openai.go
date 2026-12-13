@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	sc "github.com/sonalgaud12/observability-gambit/internal/semconv"
 )
 
 // OpenAICompatible talks to any server that implements the OpenAI
@@ -48,6 +50,15 @@ func (c *OpenAICompatible) Provider() string { return c.ProviderName }
 // Endpoint implements Endpoint: the host and port of BaseURL, with the
 // scheme's default port when none is given.
 func (c *OpenAICompatible) Endpoint() (string, int) { return endpointOf(c.BaseURL) }
+
+// APIType implements APIType: openai.api.type is an OpenAI attribute, so it is
+// set only when the provider is OpenAI, not for Ollama or other compatible servers.
+func (c *OpenAICompatible) APIType() string {
+	if c.ProviderName == "openai" {
+		return sc.OpenAIAPIChatCompletions
+	}
+	return ""
+}
 
 // endpointOf is the host and port of a base URL, with the scheme's default
 // port when none is given.

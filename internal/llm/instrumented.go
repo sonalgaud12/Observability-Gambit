@@ -53,6 +53,11 @@ func (i *Instrumented) Chat(ctx context.Context, req Request) (Response, error) 
 	}
 
 	attrs := append([]attribute.KeyValue{}, base...)
+	if at, ok := i.Inner.(APIType); ok && i.Inner.Provider() == "openai" {
+		if v := at.APIType(); v != "" {
+			attrs = append(attrs, sc.OpenAIAPIType.String(v))
+		}
+	}
 	attrs = append(attrs, requestAttrs(req, i.Inner)...)
 	// The game id, when the caller put one in ctx. Not on the metrics: an id
 	// per game would be unbounded cardinality there.
